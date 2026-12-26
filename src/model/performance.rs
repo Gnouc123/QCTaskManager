@@ -153,6 +153,100 @@ pub fn engines(counters: &[(String, f64)]) -> Vec<(String, f64)> {
     result
 }
 
+/// Tên hiện trên biểu đồ, viết như Task Manager.
+pub fn engine_name(kind: &str) -> &str {
+    match kind {
+        "VideoEncode" => "Video Encode",
+        "VideoDecode" => "Video Decode",
+        "VideoProcessing" => "Video Processing",
+        other => other,
+    }
+}
+
+/// Dòng trong thực đơn chọn bộ phận, kèm lời giải thích nếu biết.
+pub fn engine_label(kind: &str) -> String {
+    let name = engine_name(kind);
+    let meaning = match kind {
+        "3D" => "vẽ hình, game",
+        "Copy" => "chép dữ liệu",
+        "VideoEncode" => "nén video",
+        "VideoDecode" => "giải nén video",
+        "VideoProcessing" => "xử lý hình video",
+        _ => return name.to_owned(),
+    };
+    format!("{name} ({meaning})")
+}
+
+/// Số biểu đồ bộ phận hiện cùng lúc.
+pub const ENGINE_CHARTS: usize = 4;
+/// Bộ phận được hiện trước khi người dùng chưa chọn.
+const FIRST_ENGINES: [&str; 5] = [
+    "3D",
+    "Copy",
+    "VideoEncode",
+    "VideoDecode",
+    "VideoProcessing",
+];
+
+/// Các bộ phận của card đồ họa đã từng thấy và những bộ phận đang được hiện.
+#[derive(Default)]
+pub struct Engines {
+    /// Chỉ thêm vào cuối, vì vị trí ở đây là khóa của lịch sử biểu đồ.
+    kinds: Vec<String>,
+    /// Vị trí trong `kinds` của từng ô, khi người dùng đã chọn.
+    chosen: Vec<usize>,
+}
+
+impl Engines {
+    pub fn learn(&mut self, sample: &Sample) {
+        let found = sample.gpu.iter().filter_map(|gpu| gpu.engines.as_ref());
+        for (kind, _) in found.flatten() {
+            if !self.kinds.contains(kind) {
+                self.kinds.push(kind.clone());
+            }
+        }
+    }
+
+    pub fn kinds(&self) -> &[String] {
+        &self.kinds
+    }
+
+    /// Vị trí trong `kinds` của bộ phận ở từng ô, không trùng nhau.
+    pub fn shown(&self) -> Vec<usize> {
+        let rank = |&index: &usize| {
+            let kind = self.kinds[index].as_str();
+            let known = FIRST_ENGINES.iter().position(|&first| first == kind);
+            (known.unwrap_or(FIRST_ENGINES.len()), index)
+        };
+        let mut rest: Vec<usize> = (0..self.kinds.len())
+            .filter(|index| !self.chosen.contains(index))
+            .collect();
+        rest.sort_by_key(rank);
+        let mut shown = self.chosen.clone();
+        shown.extend(rest);
+        shown.truncate(ENGINE_CHARTS);
+        shown
+    }
+
+    /// Đặt bộ phận `kind` vào ô `slot`. Bộ phận đang ở ô khác thì hai ô đổi chỗ.
+    pub fn choose(&mut self, slot: usize, kind: usize) {
+        let mut shown = self.shown();
+        if slot >= shown.len() || kind >= self.kinds.len() {
+            return;
+        }
+        match shown.iter().position(|&other| other == kind) {
+            Some(other) => shown.swap(slot, other),
+            None => shown[slot] = kind,
+        }
+        self.chosen = shown;
+    }
+}
+
+/// Biểu đồ của bộ phận thứ `kind` trong mục card đồ họa; biểu đồ đầu là mức dùng chung.
+pub fn engine_chart(kind: usize) -> usize {
+    kind + 1
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Id {
     Cpu,
@@ -210,7 +304,7 @@ pub fn uptime(time: Duration) -> String {
 }
 
 /// Các mục theo thứ tự của Task Manager.
-pub fn items(sample: &Sample) -> Vec<Item> {
+pub fn items(sample: &Sample, engines: &Engines) -> Vec<Item> {
     let missing = if sample.is_first { WAITING } else { UNKNOWN };
     let show = |value: Option<f64>, show: fn(f64) -> String| value.map_or(missing.to_owned(), show);
     let percent = |value: f64| text::percent(Some(value));
@@ -287,7 +381,7 @@ pub fn items(sample: &Sample) -> Vec<Item> {
         });
     }
     if !sample.facts.gpu_names.is_empty() {
-        items.push(gpu(sample));
+        items.push(gpu(sample, engines));
     }
     items
 }
@@ -401,7 +495,7 @@ fn memory(sample: &Sample) -> Item {
     }
 }
 
-fn gpu(sample: &Sample) -> Item {
+fn gpu(sample: &Sample, known: &Engines) -> Item {
     let mut figures = Vec::new();
     let (brief, usage) = match &sample.gpu {
         None => ("Bấm để đo".to_owned(), None),
@@ -422,7 +516,9 @@ fn gpu(sample: &Sample) -> Item {
                 .filter(|(_, value)| *value > 0.0);
             let engines: Vec<String> = engines
                 .take(3)
-                .map(|(kind, value)| format!("{kind} {}", text::percent(Some(*value))))
+                .map(|(kind, value)| {
+                    format!("{} {}", engine_name(kind), text::percent(Some(*value)))
+                })
                 .collect();
             if !engines.is_empty() {
                 figures.push(("Bộ phận bận nhất", engines.join(", ")));
@@ -430,16 +526,30 @@ fn gpu(sample: &Sample) -> Item {
             (text, usage)
         }
     };
+    let mut charts = vec![Chart {
+        title: "Mức dùng".to_owned(),
+        unit: Unit::Percent,
+        lines: vec![("Card đồ họa", usage)],
+    }];
+    let engines = sample.gpu.as_ref().and_then(|gpu| gpu.engines.as_ref());
+    charts.extend(known.kinds.iter().map(|kind| {
+        // Đọc được mà không có bộ phận này nghĩa là không tiến trình nào đang giữ nó.
+        let value = engines.map(|engines| {
+            let found = engines.iter().find(|(other, _)| other == kind);
+            found.map_or(0.0, |(_, value)| *value)
+        });
+        Chart {
+            title: engine_name(kind).to_owned(),
+            unit: Unit::Percent,
+            lines: vec![("Bộ phận", value)],
+        }
+    }));
     Item {
         id: Id::Gpu,
         title: "Card đồ họa".to_owned(),
         brief,
         device: sample.facts.gpu_names.join(", "),
-        charts: vec![Chart {
-            title: "Mức dùng".to_owned(),
-            unit: Unit::Percent,
-            lines: vec![("Card đồ họa", usage)],
-        }],
+        charts,
         figures,
     }
 }
@@ -546,7 +656,7 @@ mod tests {
 
     #[test]
     fn khong_doc_duoc_thi_khong_hien_0() {
-        let items = items(&sample(0.0, None));
+        let items = items(&sample(0.0, None), &Engines::default());
         assert_eq!(items.len(), 3);
         assert_eq!(items[2].brief, UNKNOWN);
         assert!(items[0].brief.starts_with(UNKNOWN));
@@ -555,7 +665,11 @@ mod tests {
             is_first: true,
             ..Default::default()
         };
-        assert!(super::items(&first)[0].brief.starts_with(WAITING));
+        assert!(
+            super::items(&first, &Engines::default())[0]
+                .brief
+                .starts_with(WAITING)
+        );
     }
 
     #[test]
@@ -565,14 +679,14 @@ mod tests {
             // Rời tab từ giây 60 tới giây 79.
             if !(60..80).contains(&second) {
                 let at = f64::from(second);
-                history.add(at, &items(&sample(at, Some(at))));
+                history.add(at, &items(&sample(at, Some(at)), &Engines::default()));
             }
         }
         let segments = history.segments(Id::Cpu, 0, 0);
         assert_eq!(segments.len(), 2);
         assert_eq!(segments[0][0], (0.0, 39.0));
         assert_eq!(*segments[1].last().unwrap(), (1.0, 99.0));
-        history.add(300.0, &items(&sample(300.0, None)));
+        history.add(300.0, &items(&sample(300.0, None), &Engines::default()));
         assert!(history.segments(Id::Cpu, 0, 0).is_empty());
     }
 
@@ -602,6 +716,89 @@ mod tests {
             counter("pid_2_luid_0x0_0x1_phys_0_eng_2_engtype_Copy", 130.0),
         ]);
         assert_eq!(found, [counter("Copy", 100.0), counter("3D", 25.0)]);
+    }
+
+    fn gpu_sample(at: f64, engines: Option<&[(&str, f64)]>) -> Sample {
+        let owned = |list: &[(&str, f64)]| {
+            let list = list
+                .iter()
+                .map(|(kind, value)| ((*kind).to_owned(), *value));
+            list.collect()
+        };
+        Sample {
+            at,
+            facts: Arc::new(Facts {
+                gpu_names: vec!["Card thử".to_owned()],
+                ..Default::default()
+            }),
+            gpu: Some(Gpu {
+                engines: engines.map(owned),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn chon_bo_phan_card_do_hoa() {
+        let mut engines = Engines::default();
+        assert!(engines.shown().is_empty());
+        let names = |engines: &Engines| {
+            let shown = engines.shown().into_iter();
+            shown
+                .map(|index| engines.kinds()[index].clone())
+                .collect::<Vec<_>>()
+        };
+        engines.learn(&gpu_sample(
+            0.0,
+            Some(&[("GDI Render", 9.0), ("VideoDecode", 5.0), ("3D", 1.0)]),
+        ));
+        assert_eq!(names(&engines), ["3D", "VideoDecode", "GDI Render"]);
+        engines.learn(&gpu_sample(
+            1.0,
+            Some(&[("Copy", 0.0), ("VideoEncode", 0.0), ("3D", 1.0)]),
+        ));
+        let all = ["3D", "Copy", "VideoEncode", "VideoDecode"];
+        assert_eq!(names(&engines), all);
+        // Bộ phận chưa hiện thì vào đúng ô; bộ phận đang hiện thì đổi chỗ.
+        engines.choose(1, 0);
+        assert_eq!(
+            names(&engines),
+            ["3D", "GDI Render", "VideoEncode", "VideoDecode"]
+        );
+        engines.choose(0, 1);
+        assert_eq!(
+            names(&engines),
+            ["VideoDecode", "GDI Render", "VideoEncode", "3D"]
+        );
+        engines.choose(9, 0);
+        engines.choose(0, 99);
+        assert_eq!(names(&engines)[0], "VideoDecode");
+    }
+
+    #[test]
+    fn bieu_do_tung_bo_phan() {
+        let mut engines = Engines::default();
+        let mut history = History::default();
+        let mut add = |sample: &Sample| {
+            engines.learn(sample);
+            let item = items(sample, &engines).pop().unwrap();
+            history.add(sample.at, std::slice::from_ref(&item));
+            item
+        };
+        add(&gpu_sample(
+            0.0,
+            Some(&[("VideoDecode", 14.0), ("3D", 11.0)]),
+        ));
+        let item = add(&gpu_sample(1.0, Some(&[("3D", 20.0)])));
+        let titles: Vec<_> = item.charts.iter().map(|chart| &*chart.title).collect();
+        assert_eq!(titles, ["Mức dùng", "Video Decode", "3D"]);
+        assert_eq!(item.charts[engine_chart(0)].lines[0].1, Some(0.0));
+        // Không đọc được thì không thêm điểm nào, không coi là 0.
+        let item = add(&gpu_sample(2.0, None));
+        assert!(item.charts.iter().all(|chart| chart.lines[0].1.is_none()));
+        let points = |kind| history.segments(Id::Gpu, engine_chart(kind), 0)[0].len();
+        assert_eq!((points(0), points(1)), (2, 2));
     }
 
     #[test]

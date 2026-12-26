@@ -61,6 +61,7 @@ pub struct Choice {
     id: usize,
     text: PCWSTR,
     is_enabled: bool,
+    is_checked: bool,
 }
 
 impl Choice {
@@ -69,6 +70,7 @@ impl Choice {
         id: 0,
         text: PCWSTR::null(),
         is_enabled: false,
+        is_checked: false,
     };
 
     pub fn new(id: usize, text: PCWSTR, is_enabled: bool) -> Self {
@@ -76,13 +78,18 @@ impl Choice {
             id,
             text,
             is_enabled,
+            is_checked: false,
         }
+    }
+
+    pub fn checked(self, is_checked: bool) -> Self {
+        Self { is_checked, ..self }
     }
 }
 
 /// Mở thực đơn và chờ chọn. Trả về 0 khi không chọn gì.
 pub fn popup(window: HWND, place: POINT, choices: &[Choice]) -> usize {
-    // SAFETY: thực đơn do ta tạo và huỷ ở đây; chữ là chuỗi tĩnh.
+    // SAFETY: thực đơn do ta tạo và huỷ ở đây; chữ do nơi gọi giữ tới khi hàm này xong.
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
             return 0;
@@ -93,7 +100,12 @@ pub fn popup(window: HWND, place: POINT, choices: &[Choice]) -> usize {
                 (_, true) => MF_ENABLED,
                 (_, false) => MF_GRAYED,
             };
-            let _ = AppendMenuW(menu, flags, choice.id, choice.text);
+            let mark = if choice.is_checked {
+                MF_CHECKED
+            } else {
+                MF_UNCHECKED
+            };
+            let _ = AppendMenuW(menu, flags | mark, choice.id, choice.text);
         }
         let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON;
         let chosen = TrackPopupMenu(menu, flags, place.x, place.y, None, window, None);

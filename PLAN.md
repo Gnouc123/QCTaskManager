@@ -154,7 +154,7 @@ tests/
 | Tốc độ CPU hiện tại | Xung cơ bản × PDH `\Processor Information(_Total)\% Processor Performance` | |
 | Bộ nhớ đệm, đã sửa đổi, cam kết | `GetPerformanceInfo`, PDH nhóm `\Memory\` | Chỉ khi mở mục RAM |
 | Mạng theo card | `GetIfTable2`, hiệu byte hai lần đọc | Bỏ card ảo và card ngắt |
-| Card đồ họa | PDH `\GPU Engine(*)\Utilization Percentage` | Có rất nhiều bộ đếm con nên nặng: chỉ đọc khi mở mục Card đồ họa hoặc bật cột |
+| Card đồ họa | PDH `\GPU Engine(*)\Utilization Percentage` | Có rất nhiều bộ đếm con nên nặng: chỉ đọc khi mở mục Card đồ họa hoặc bật cột. Mỗi loại bộ phận (`engtype_…`) một biểu đồ, hiện bốn cái, người dùng đổi được |
 | Mạng theo app | Phiên ETW nhân Windows, sự kiện TCP/UDP | Cần quyền quản trị. Chỉ khi bật cột. Đóng app phải dừng phiên ETW, kể cả khi app bị tắt ngang thì lần mở sau dọn |
 | Người đang đăng nhập | `WTSEnumerateSessionsW` | Chỉ khi mở tab Người dùng |
 | App khởi động | Khóa `Run`, thư mục Startup, trạng thái ở `StartupApproved`; đối chiếu với Task Manager thật ở mỗi lượt CI | Chỉ khi mở tab Khởi động, 10 giây một lần. App cài từ Microsoft Store: // CHƯA XÁC MINH nơi lưu, chưa hiện |

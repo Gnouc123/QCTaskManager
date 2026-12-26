@@ -12,8 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use super::draw::{SELECTED, fill, rgb};
-use super::{list, message_font, processes, scale};
-use crate::model::performance::{self, Chart, History, Id, Item, Sample, Unit, WINDOW};
+use super::{actions, list, message_font, processes, scale};
+use crate::model::performance::{self, Chart, Engines, History, Id, Item, Sample, Unit, WINDOW};
 use crate::model::text;
 use crate::read::performance::Focus;
 
@@ -40,6 +40,9 @@ struct Pane {
     big_font: HFONT,
     items: Vec<Item>,
     history: History,
+    engines: Engines,
+    /// Dòng tên của từng biểu đồ bộ phận ở lần vẽ gần nhất; bấm vào để đổi bộ phận.
+    engine_heads: Vec<RECT>,
     selected: Id,
     /// Số mục đã cuộn qua ở cột trái.
     scrolled: usize,
@@ -88,6 +91,8 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> Result<HWND> {
         big_font: HFONT::default(),
         items: Vec::new(),
         history: History::default(),
+        engines: Engines::default(),
+        engine_heads: Vec::new(),
         selected: Id::Cpu,
         scrolled: 0,
         is_stale: false,
@@ -118,8 +123,9 @@ pub fn apply_dpi(dpi: i32) {
 }
 
 pub fn on_tick(sample: &Sample) {
-    let items = performance::items(sample);
     let is_changed = with(|pane| {
+        pane.engines.learn(sample);
+        let items = performance::items(sample, &pane.engines);
         pane.history.add(sample.at, &items);
         pane.items = items;
         // Ổ đĩa hay card mạng đang xem vừa được rút ra.
@@ -162,6 +168,13 @@ fn speak() {
         for (name, value) in &item.figures {
             spoken.push_str(&format!("; {name}: {value}"));
         }
+        if item.id == Id::Gpu {
+            for kind in pane.engines.shown() {
+                if let Some((name, value)) = engine_text(item, kind) {
+                    spoken.push_str(&format!("; {name}: {value}"));
+                }
+            }
+        }
         (spoken != pane.spoken).then(|| {
             pane.spoken.clone_from(&spoken);
             (pane.window, spoken)
@@ -170,6 +183,51 @@ fn speak() {
     if let Some(Some((window, spoken))) = changed {
         // SAFETY: cửa sổ còn sống; chuỗi sống tới hết câu lệnh.
         let _ = unsafe { SetWindowTextW(window, &HSTRING::from(spoken)) };
+    }
+}
+
+/// Tên và số mới nhất của bộ phận card đồ họa thứ `kind`.
+fn engine_text(item: &Item, kind: usize) -> Option<(&str, String)> {
+    let chart = item.charts.get(performance::engine_chart(kind))?;
+    let value = chart.lines.first()?.1;
+    // Chưa có số thì cả mục cũng vậy, và `brief` đã ghi là đang đo hay không đọc được.
+    let value = value.map_or(item.brief.clone(), |value| text::percent(Some(value)));
+    Some((&chart.title, value))
+}
+
+/// Mở thực đơn chọn bộ phận cho biểu đồ thứ `slot` của mục card đồ họa.
+fn choose_engine(slot: usize) {
+    let found = with(|pane| {
+        let head = *pane.engine_heads.get(slot)?;
+        let shown = *pane.engines.shown().get(slot)?;
+        let labels = pane.engines.kinds().iter();
+        let labels: Vec<HSTRING> = labels
+            .map(|kind| HSTRING::from(performance::engine_label(kind)))
+            .collect();
+        Some((pane.window, head, shown, labels))
+    });
+    let Some(Some((window, head, shown, labels))) = found else {
+        return;
+    };
+    let mut place = POINT {
+        x: head.left,
+        y: head.bottom,
+    };
+    // SAFETY: cửa sổ còn sống; `place` là biến cục bộ.
+    let _ = unsafe { ClientToScreen(window, &mut place) };
+    let choices: Vec<actions::Choice> = labels
+        .iter()
+        .enumerate()
+        .map(|(kind, label)| {
+            let choice = actions::Choice::new(kind + 1, PCWSTR(label.as_ptr()), true);
+            choice.checked(kind == shown)
+        })
+        .collect();
+    // Lúc thực đơn đang mở vẫn có số liệu mới, nên không được giữ `Pane` ở đây.
+    if let Some(kind) = actions::popup(window, place, &choices).checked_sub(1) {
+        with(|pane| pane.engines.choose(slot, kind));
+        speak();
+        redraw();
     }
 }
 
@@ -247,6 +305,13 @@ extern "system" fn pane_proc(
                 });
                 if let Some(index) = clicked.flatten() {
                     select(index);
+                } else if let Some(Some(slot)) = with(|pane| {
+                    let is_hit = |head: &RECT| {
+                        (head.left..head.right).contains(&x) && (head.top..head.bottom).contains(&y)
+                    };
+                    pane.engine_heads.iter().position(is_hit)
+                }) {
+                    choose_engine(slot);
                 }
                 LRESULT(0)
             }
@@ -267,6 +332,8 @@ extern "system" fn pane_proc(
                         key if key == VK_DOWN.0 => select((at + 1).min(last)),
                         key if key == VK_HOME.0 => select(0),
                         key if key == VK_END.0 => select(last),
+                        // Phím 1 đến 4: đổi bộ phận của biểu đồ đó.
+                        key @ 0x31..=0x34 => choose_engine(usize::from(key - 0x31)),
                         _ => {}
                     }
                 }
@@ -294,7 +361,7 @@ fn paint(window: HWND) {
         let old = SelectObject(memory, bitmap.into());
         let saved = SaveDC(memory);
         let has_focus = GetFocus() == window;
-        with(|pane| draw(memory, area, pane, has_focus));
+        with(|pane| pane.engine_heads = draw(memory, area, pane, has_focus));
         let _ = RestoreDC(memory, saved);
         let _ = BitBlt(
             screen,
@@ -333,9 +400,12 @@ fn mix(ink: COLORREF, back: COLORREF, share: u32) -> COLORREF {
     COLORREF(part(0) | part(8) | part(16))
 }
 
+/// Trả về dòng tên của từng biểu đồ bộ phận card đồ họa.
+///
 /// # Safety
 /// `dc` phải còn dùng được trong lúc gọi.
-unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) {
+unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
+    let mut heads = Vec::new();
     let size = |value| scale(value, pane.dpi);
     let padding = size(PADDING);
     // SAFETY: `dc` còn dùng được theo điều kiện của hàm; hai phông do `pane` giữ.
@@ -402,7 +472,7 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) {
         };
         fill(dc, edge, mix(ink, back, 20));
         let Some(item) = pane.items.iter().find(|item| item.id == pane.selected) else {
-            return;
+            return heads;
         };
         let main = RECT {
             left: side + padding * 2,
@@ -411,7 +481,7 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) {
             bottom: area.bottom - padding / 2,
         };
         if main.right <= main.left {
-            return;
+            return heads;
         }
         // Tên mục và tên thiết bị.
         SelectObject(dc, pane.big_font.into());
@@ -431,17 +501,54 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) {
         let columns = ((main.right - main.left) / size(FIGURE_WIDTH)).max(1);
         let rows = (item.figures.len() as i32 + columns - 1) / columns;
         let figures_top = main.bottom - rows * size(FIGURE_HEIGHT);
-        let count = item.charts.len().max(1) as i32;
+        // Card đồ họa có nhiều bộ phận thì mỗi bộ phận một biểu đồ, hai biểu đồ một hàng.
+        let engines = match item.id {
+            Id::Gpu => pane.engines.shown(),
+            _ => Vec::new(),
+        };
+        let count = match engines.len() {
+            0 => item.charts.len().max(1),
+            engines => engines.div_ceil(2),
+        } as i32;
         let least = size(MIN_CHART_HEIGHT + LINE_HEIGHT * 2);
         let height = ((figures_top - head.bottom) / count).max(least);
-        for (index, chart) in item.charts.iter().enumerate() {
+        for (slot, &kind) in engines.iter().enumerate() {
+            let index = performance::engine_chart(kind);
+            let (Some(chart), Some(now)) = (item.charts.get(index), engine_text(item, kind)) else {
+                continue;
+            };
+            let top = head.bottom + slot as i32 / 2 * height;
+            let middle = (main.left + main.right) / 2;
+            let is_alone = engines.len() == 1;
+            let area = RECT {
+                left: if slot % 2 == 0 {
+                    main.left
+                } else {
+                    middle + padding
+                },
+                top,
+                right: if slot % 2 == 0 && !is_alone {
+                    middle - padding
+                } else {
+                    main.right
+                },
+                bottom: top + height,
+            };
+            chart_with_labels(dc, area, pane, item.id, index, chart, Some(now));
+            heads.push(RECT {
+                bottom: top + size(LINE_HEIGHT),
+                ..area
+            });
+        }
+        let charts = item.charts.iter().enumerate();
+        for (index, chart) in charts.filter(|_| engines.is_empty()) {
             let top = head.bottom + index as i32 * height;
             let area = RECT {
                 top,
                 bottom: top + height,
                 ..main
             };
-            chart_with_labels(dc, area, pane, item.id, index, chart);
+            chart_with_labels(dc, area, pane, item.id, index, chart, None);
         }
         let figures_top = figures_top.max(head.bottom + count * height);
         let faint = mix(ink, back, 65);
@@ -461,13 +568,23 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) {
             text_in(dc, value, cell(1), DT_LEFT);
         }
     }
+    heads
 }
 
-/// Biểu đồ kèm tên, chú thích từng đường, mức cao nhất và khoảng thời gian.
+/// Biểu đồ kèm tên, chú thích từng đường, mức cao nhất và khoảng thời gian. Biểu đồ bộ phận card đồ họa
+/// có dấu mở thực đơn trước tên, và hiện số mới nhất thay cho mức cao nhất.
 ///
 /// # Safety
 /// `dc` phải còn dùng được trong lúc gọi.
-unsafe fn chart_with_labels(dc: HDC, area: RECT, pane: &Pane, id: Id, index: usize, chart: &Chart) {
+unsafe fn chart_with_labels(
+    dc: HDC,
+    area: RECT,
+    pane: &Pane,
+    id: Id,
+    index: usize,
+    chart: &Chart,
+    engine: Option<(&str, String)>,
+) {
     let line = scale(LINE_HEIGHT, pane.dpi);
     let show = |value: f64| match chart.unit {
         Unit::Percent => text::percent(Some(value)),
@@ -500,15 +617,38 @@ unsafe fn chart_with_labels(dc: HDC, area: RECT, pane: &Pane, id: Id, index: usi
             .collect();
         title = format!("{title} ({})", lines.join(", "));
     }
+    let mut name_area = head;
+    let mut corner = show(pane.history.top(id, index, chart));
+    if let Some((name, value)) = engine {
+        title = name.to_owned();
+        corner = value;
+        name_area.left += line;
+    }
     // SAFETY: `dc` còn dùng được theo điều kiện của hàm.
     unsafe {
-        text_in(dc, &title, head, DT_LEFT);
-        text_in(
-            dc,
-            &show(pane.history.top(id, index, chart)),
-            head,
-            DT_RIGHT,
-        );
+        if name_area.left > head.left {
+            // Mũi tên xuống, báo rằng bấm vào đây sẽ mở thực đơn. Tự vẽ để không lệ thuộc phông chữ.
+            let (half, middle) = (line / 4, (head.top + head.bottom) / 2);
+            let point = |x, y| POINT {
+                x: head.left + x,
+                y: middle + y,
+            };
+            let ink = GetTextColor(dc);
+            let pen = SelectObject(dc, GetStockObject(DC_PEN));
+            let brush = SelectObject(dc, GetStockObject(DC_BRUSH));
+            SetDCPenColor(dc, ink);
+            SetDCBrushColor(dc, ink);
+            let arrow = [
+                point(0, -half / 2),
+                point(half * 2, -half / 2),
+                point(half, half / 2),
+            ];
+            let _ = Polygon(dc, &arrow);
+            SelectObject(dc, pen);
+            SelectObject(dc, brush);
+        }
+        text_in(dc, &title, name_area, DT_LEFT);
+        text_in(dc, &corner, head, DT_RIGHT);
         plot(dc, body, pane, id, index, chart, true);
         text_in(dc, &format!("{WINDOW} giây"), foot, DT_LEFT);
         text_in(dc, "Bây giờ", foot, DT_RIGHT);
@@ -632,4 +772,100 @@ unsafe fn width_of(dc: HDC, text: &str) -> i32 {
     // SAFETY: `dc` còn dùng được theo điều kiện của hàm; `size` là biến cục bộ.
     let _ = unsafe { GetTextExtentPoint32W(dc, &text, &mut size) };
     size.cx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::performance::Gpu;
+
+    /// Vẽ mục card đồ họa với số giả vào ảnh, vì máy ảo không có card đồ họa.
+    fn heads(kinds: &[&str], width: i32, height: i32) -> Vec<RECT> {
+        let mut pane = Pane {
+            window: HWND::default(),
+            dpi: 96,
+            font: message_font(96),
+            big_font: super::super::scaled_message_font(96, 1.6),
+            items: Vec::new(),
+            history: History::default(),
+            engines: Engines::default(),
+            engine_heads: Vec::new(),
+            selected: Id::Gpu,
+            scrolled: 0,
+            is_stale: false,
+            spoken: String::new(),
+        };
+        let facts = std::sync::Arc::new(performance::Facts {
+            gpu_names: vec!["Card thử".to_owned()],
+            ..Default::default()
+        });
+        for second in 0..60 {
+            let value = |index: usize| f64::from((second * (index as i32 + 3)) % 50);
+            let engines = kinds.iter().enumerate();
+            let sample = Sample {
+                facts: facts.clone(),
+                at: f64::from(second),
+                gpu: Some(Gpu {
+                    engines: Some(engines.map(|(i, k)| ((*k).to_owned(), value(i))).collect()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            pane.engines.learn(&sample);
+            pane.items = performance::items(&sample, &pane.engines);
+            pane.history.add(sample.at, &pane.items);
+        }
+        let area = RECT {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        };
+        // SAFETY: vùng vẽ và ảnh do bài thử tạo, được trả lại đủ ở cuối khối.
+        unsafe {
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, width, height);
+            let old = SelectObject(dc, bitmap.into());
+            let saved = SaveDC(dc);
+            let heads = draw(dc, area, &pane, false);
+            let _ = RestoreDC(dc, saved);
+            // Góc trái dưới của mỗi biểu đồ phải có viền màu của mục.
+            for head in &heads {
+                assert_eq!(GetPixel(dc, head.left, head.bottom + 5), color(Id::Gpu));
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
+            heads
+        }
+    }
+
+    #[test]
+    fn moi_bo_phan_mot_bieu_do() {
+        let all = [
+            "Copy",
+            "3D",
+            "VideoDecode",
+            "VideoEncode",
+            "VideoProcessing",
+        ];
+        for (width, height) in [(1100, 600), (700, 400)] {
+            let found = heads(&all, width, height);
+            assert_eq!(found.len(), 4);
+            assert!(found[0].right < found[1].left && found[0].top == found[1].top);
+            assert!(found[2].top > found[0].bottom && found[2].left == found[0].left);
+            assert!(
+                found
+                    .iter()
+                    .all(|head| head.right <= width && head.bottom < height)
+            );
+        }
+        assert_eq!(heads(&all[..3], 900, 500).len(), 3);
+        let one = heads(&all[..1], 900, 500);
+        assert!(one.len() == 1 && one[0].right > 800);
+        // Không đọc được bộ phận nào thì chỉ còn biểu đồ chung.
+        assert!(heads(&[], 900, 500).is_empty());
+    }
 }
