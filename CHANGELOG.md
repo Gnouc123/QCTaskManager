@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 1.1.0
+- Tab Hiệu năng, mục Card đồ họa: mỗi bộ phận một biểu đồ như Task Manager, gồm 3D, Copy, Video Encode, Video Decode, hiện bốn biểu đồ cùng lúc. Bấm vào tên biểu đồ (hoặc phím 1 đến 4) để đổi sang bộ phận khác.
+- Chỉ hiện những bộ phận mà Windows báo là card có. Biểu đồ nhỏ ở cột trái vẫn là mức dùng chung.
+
 ## 1.0.0
 - Bản chính thức đầu tiên, gồm mọi phần của các bản 0.x.
 - Cửa sổ hiện sớm hơn ở lần mở đầu tiên sau khi bật máy: app chỉ đọc số liệu và nạp biểu tượng sau khi cửa sổ đã hiện.
