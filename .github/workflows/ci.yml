@@ -68,6 +68,16 @@ jobs:
         run: ./scripts/thu-vi-sao-cham.ps1
       - name: Thử đóng app và chạy lệnh
         run: ./scripts/thu-dong-app.ps1
+      - name: Thử đóng QCfile và mở bằng --xem
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: powershell
+        run: ./scripts/thu-qcfile.ps1
+      - name: So với bản đang phát hành
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: powershell
+        run: ./scripts/so-voi-ban-truoc.ps1
       - name: Xuất số liệu
         run: |
           $app = Start-Process "target/$env:TARGET/release/qctaskmanager.exe" -ArgumentList "--xuat", "so-lieu.txt" -Wait -PassThru

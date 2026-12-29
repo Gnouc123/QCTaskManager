@@ -43,7 +43,7 @@ pub enum Outcome {
 /// Bỏ phần chạy nền của QCfile khỏi nhóm có tiến trình khác. Phần này không có cửa sổ và không tự
 /// thoát; chỉ đóng nó khi người dùng chọn riêng nó.
 pub fn without_watchers(targets: &[Target]) -> Vec<Target> {
-    let watchers: Vec<u32> = qcfile::watchers().into_iter().take(0).collect();
+    let watchers = qcfile::watchers();
     let mut kept = targets.to_vec();
     kept.retain(|target| !watchers.contains(&target.key.pid));
     if kept.is_empty() {
@@ -140,8 +140,10 @@ pub fn force(targets: &[Target]) -> Result<Outcome, Refusal> {
     })
 }
 
-fn is_working(_processes: &[Checked]) -> bool {
-    false
+fn is_working(processes: &[Checked]) -> bool {
+    processes
+        .iter()
+        .any(|process| !process.has_ended(0) && qcfile::is_working(process.pid))
 }
 
 fn responds(window: &Window) -> bool {
