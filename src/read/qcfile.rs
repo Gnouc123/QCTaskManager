@@ -15,6 +15,10 @@ pub const MAIN: PCWSTR = w!("QCfileWindow");
 /// Có ở cửa sổ chính khi đang có việc sửa file chưa xong (QCfile từ 1.8.0).
 pub const WORKING: PCWSTR = w!("QCfileDangLam");
 
+/// Hộp tiến độ của Windows, hiện riêng khi việc chép kéo dài vài giây. Tên lớp thấy được trên máy ảo
+/// Windows Server 2022, Microsoft không ghi trong tài liệu.
+pub const PROGRESS: PCWSTR = w!("OperationStatusWindow");
+
 /// Cửa sổ có thể đổi thứ tự trong lúc tìm, nên phải có giới hạn để không tìm mãi.
 const MOST: usize = 100;
 
@@ -34,6 +38,12 @@ pub fn is_working(pid: u32) -> bool {
         // Hỏi PID sau cùng: cửa sổ vừa mất thì PID là 0, không bị coi là đang ẩn.
         is_busy && pid_of(window) == pid
     })
+}
+
+/// Đây là hộp tiến độ chép file của QCfile. Nó không hỏi gì, và bấm X ở nó là dừng việc chép.
+pub fn is_progress(window: isize, pid: u32) -> bool {
+    find(None, PROGRESS).any(|progress| progress.0 as isize == window)
+        && find(None, MAIN).any(|main| pid_of(main) == pid)
 }
 
 fn find(parent: Option<HWND>, class: PCWSTR) -> impl Iterator<Item = HWND> {

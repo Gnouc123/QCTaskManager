@@ -316,7 +316,9 @@ pub fn close_selected(controls: Controls) {
     spawn(controls.window, move || {
         let is_working = window::open().unwrap_or_default().iter().any(|window| {
             let mut targets = selection.targets.iter();
-            targets.any(|target| target.key.pid == window.pid) && qcfile::is_working(window.pid)
+            targets.any(|target| target.key.pid == window.pid)
+                && !qcfile::is_progress(window.handle, window.pid)
+                && qcfile::is_working(window.pid)
         });
         match is_working {
             true => Done::Working(selection),

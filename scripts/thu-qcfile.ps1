@@ -35,7 +35,9 @@ public static class Qc {
             uint pid; GetWindowThreadProcessId(w, out pid);
             if (pid != owner || !IsWindowVisible(w)) continue;
             var name = new StringBuilder(256); GetClassName(w, name, 256);
-            all.Append(name + " '" + Text(w) + "' " + (IsWindowEnabled(w) ? "mở; " : "bị khóa; "));
+            var child = new StringBuilder();
+            for (IntPtr c = IntPtr.Zero; (c = FindWindowEx(w, c, null, null)) != IntPtr.Zero;) { var type = new StringBuilder(256); GetClassName(c, type, 256); child.Append(type + " "); }
+            all.Append(w + " [" + child + "] " + name + " '" + Text(w) + "' " + (IsWindowEnabled(w) ? "mở; " : "bị khóa; "));
         }
         return all.ToString();
     }
@@ -193,23 +195,21 @@ function Test-Qcfile($Build) {
         Answer 100
     }
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $null = Wait-For 8 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
-    # Ổ đĩa quá bận thì QCfile có khi hơn 5 giây mới nhận lệnh đóng. Khi đó app báo đang chờ trả lời, không
-    # mời buộc đóng; QCfile nhận lệnh rồi thì bấm lần nữa phải ra câu đang làm nốt.
-    $text = Read-Dialog (Dialog)
-    if ($text -like "*đang chờ bạn trả lời*") {
-        Write-Host "QCfile chưa nhận lệnh đóng sau $($watch.ElapsedMilliseconds) ms: $([Qc]::Describe($qcfile.Id))"
-        Answer 2
-        $isHidden = Wait-For 60 { -not [Qc]::IsWindowVisible($main) }
-        Write-Host "Cửa sổ QCfile ẩn: $isHidden, sau $($watch.ElapsedMilliseconds) ms"
-        Click-Close
-        $null = Wait-For 8 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
-    }
+    # Chép lâu thì Windows hiện hộp tiến độ riêng; app vẫn phải báo đúng.
+    $null = Wait-For 15 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
     $isBusy = -not $qcfile.HasExited
-    Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog))"
+    Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog)), cửa sổ: $([Qc]::Describe($qcfile.Id))"
     Click-Close
     Start-Sleep -Milliseconds 700
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
+    $null = Wait-For 10 { $qcfile.HasExited -or [Qc]::Describe($qcfile.Id) }
+    Write-Host "Cửa sổ QCfile lúc chép: $([Qc]::Describe($qcfile.Id))"
+    $scope = [Windows.Automation.TreeScope]
+    $mine = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $qcfile.Id)
+    foreach ($shown in [Windows.Automation.AutomationElement]::RootElement.FindAll($scope::Children, $mine)) {
+        $parts = $shown.FindAll($scope::Descendants, [Windows.Automation.Condition]::TrueCondition)
+        Write-Host "Nội dung: $(($parts | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.') '$($_.Current.Name)' $($_.Current.ClassName)" }) -join ' | ')"
+    }
     $hasExited = $qcfile.WaitForExit(120000)
     Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq $expected) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)

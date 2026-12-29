@@ -172,12 +172,14 @@ fn all_ended(processes: &[Checked]) -> bool {
     }
 }
 
+/// Các cửa sổ để bấm X và để chờ, không kể hộp tiến độ chép file của QCfile.
 fn windows_of(processes: &[Checked]) -> Vec<Window> {
     let mut windows = window::open().unwrap_or_default();
     windows.retain(|window| {
         processes
             .iter()
             .any(|process| process.pid == window.pid && !process.has_ended(0))
+            && !qcfile::is_progress(window.handle, window.pid)
     });
     windows
 }
@@ -210,12 +212,15 @@ mod tests {
                 .unwrap();
             let sample = Self(child);
             let started = Instant::now();
+            let count = || {
+                let windows = window::open().unwrap();
+                let own = windows.iter().filter(|window| window.pid == sample.0.id());
+                own.count()
+            };
             let is_ready = || match role {
                 "canh" => qcfile::watchers().contains(&sample.0.id()),
-                _ => window::open()
-                    .unwrap()
-                    .iter()
-                    .any(|window| window.pid == sample.0.id()),
+                "ban" | "ban-cu" => count() == 2,
+                _ => count() > 0,
             };
             while !is_ready() {
                 assert!(
@@ -327,6 +332,30 @@ mod tests {
                     window,
                     qcfile::WORKING,
                     Some(HANDLE(std::ptr::dangling_mut())),
+                )
+                .unwrap();
+            }
+            if role.starts_with("ban") {
+                // Hộp tiến độ của Windows. Nhận lệnh đóng thì cả app mẫu thoát.
+                RegisterClassExW(&WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(sample_proc),
+                    lpszClassName: qcfile::PROGRESS,
+                    ..Default::default()
+                });
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    qcfile::PROGRESS,
+                    w!("97%"),
+                    style,
+                    0,
+                    0,
+                    300,
+                    200,
+                    None,
+                    None,
+                    None,
+                    None,
                 )
                 .unwrap();
             }
