@@ -31,7 +31,14 @@ public static class So {
 "@
 $folder = Join-Path $env:RUNNER_TEMP "ban-truoc"
 New-Item $folder -ItemType Directory | Out-Null
-$from = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download"
+# Lúc đang phát hành, bản mới nhất chính là bản này và chưa có file, nên tìm bản gần nhất khác số và đã có file.
+$own = "v$((Get-Item $Exe).VersionInfo.FileVersion)"
+$headers = @{ "User-Agent" = "so-voi-ban-truoc" }
+if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+$releases = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases" -Headers $headers
+$last = $releases | Where-Object { $_.tag_name -ne $own -and $_.assets.name -contains "QCTaskManager.zip" } | Select-Object -First 1
+if (-not $last) { throw "Không thấy bản đã phát hành nào để so" }
+$from = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($last.tag_name)"
 foreach ($name in "QCTaskManager.zip", "SHA256SUMS.txt") { Invoke-WebRequest "$from/$name" -OutFile "$folder\$name" -UseBasicParsing }
 $hash = (Get-FileHash "$folder\QCTaskManager.zip").Hash
 if (-not (Select-String -Path "$folder\SHA256SUMS.txt" -Pattern "^$hash" -Quiet)) { throw "Bản tải về không khớp SHA256SUMS.txt" }

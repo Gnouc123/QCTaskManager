@@ -115,6 +115,8 @@ jobs:
       - name: So với bản đang phát hành
         timeout-minutes: 5
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/so-voi-ban-truoc.ps1
       - name: Thử đóng QCfile và mở bằng --xem
         timeout-minutes: 6
