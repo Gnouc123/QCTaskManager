@@ -195,7 +195,7 @@ function Test-Qcfile($Build) {
         Answer 100
     }
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    # Ổ đĩa quá bận thì QCfile có khi hơn 5 giây mới nhận lệnh đóng; app vẫn phải báo đúng.
+    # Chép lâu thì Windows hiện hộp tiến độ riêng; app vẫn phải báo đúng.
     $null = Wait-For 15 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
     $isBusy = -not $qcfile.HasExited
     Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog)), cửa sổ: $([Qc]::Describe($qcfile.Id))"

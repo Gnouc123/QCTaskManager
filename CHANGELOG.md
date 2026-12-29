@@ -1,7 +1,7 @@
 # Thay đổi
 
 ## 1.2.1
-- Đóng QCfile lúc nó đang chép file trên ổ đĩa chậm: app báo đúng là QCfile đang làm nốt và sẽ tự thoát, không còn báo nhầm là nó đang chờ bạn trả lời.
+- Đóng QCfile lúc Windows đang hiện hộp tiến độ chép file: app báo đúng là QCfile đang làm nốt và sẽ tự thoát, không còn báo nhầm là nó đang chờ bạn trả lời. App cũng không gửi lệnh đóng tới hộp tiến độ, vì đóng hộp đó là dừng việc chép.
 - Bản này gồm mọi thay đổi của 1.2.0. Bản 1.2.0 chưa từng có file để tải.
 
 ## 1.2.0

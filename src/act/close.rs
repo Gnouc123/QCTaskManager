@@ -34,7 +34,7 @@ pub enum Outcome {
     NoWindow,
     /// Cửa sổ đã đóng nhưng app còn chạy nền.
     InBackground,
-    /// QCfile đang làm nốt việc với file rồi tự thoát. Cửa sổ đã ẩn, hoặc chưa kịp ẩn vì đang bận.
+    /// QCfile đã ẩn cửa sổ, đang làm nốt việc với file rồi tự thoát.
     Finishing,
     /// Windows không cho đóng một tiến trình, dù đã đủ quyền mở nó.
     Failed,
@@ -108,12 +108,8 @@ pub fn ask(targets: &[Target]) -> Result<Outcome, Refusal> {
             hidden_since = None;
         }
         if started.elapsed() >= WAIT {
-            // QCfile không hỏi gì khi nhận lệnh đóng: nó ẩn đi hoặc thoát. Còn hiện và không có hộp thoại
-            // đè lên là nó đang bận, chưa kịp nhận lệnh.
-            let is_late = |window: &Window| window.is_enabled && qcfile::is_main(window.handle);
             // Windows cần vài giây mới coi một cửa sổ là treo, nên hỏi thẳng từng cửa sổ.
             return Ok(match left.iter().find(|window| responds(window)) {
-                Some(_) if left.iter().all(is_late) => Outcome::Finishing,
                 Some(window) => Outcome::Waiting(window.handle),
                 None if left.is_empty() => Outcome::InBackground,
                 None => Outcome::Hung,
@@ -176,12 +172,14 @@ fn all_ended(processes: &[Checked]) -> bool {
     }
 }
 
+/// Các cửa sổ để bấm X và để chờ, không kể hộp tiến độ chép file của QCfile.
 fn windows_of(processes: &[Checked]) -> Vec<Window> {
     let mut windows = window::open().unwrap_or_default();
     windows.retain(|window| {
         processes
             .iter()
             .any(|process| process.pid == window.pid && !process.has_ended(0))
+            && !qcfile::is_progress(window.handle, window.pid)
     });
     windows
 }
@@ -191,7 +189,6 @@ mod tests {
     use std::process::{Child, Command};
 
     use windows::Win32::Foundation::{HANDLE, LRESULT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{HSTRING, w};
 
@@ -215,12 +212,15 @@ mod tests {
                 .unwrap();
             let sample = Self(child);
             let started = Instant::now();
+            let count = || {
+                let windows = window::open().unwrap();
+                let own = windows.iter().filter(|window| window.pid == sample.0.id());
+                own.count()
+            };
             let is_ready = || match role {
                 "canh" => qcfile::watchers().contains(&sample.0.id()),
-                _ => window::open()
-                    .unwrap()
-                    .iter()
-                    .any(|window| window.pid == sample.0.id()),
+                "ban" | "ban-cu" => count() == 2,
+                _ => count() > 0,
             };
             while !is_ready() {
                 assert!(
@@ -272,7 +272,7 @@ mod tests {
         // SAFETY: Windows gọi với cửa sổ hợp lệ của bài thử.
         unsafe {
             match (message, GetWindowLongPtrW(window, GWLP_USERDATA)) {
-                // Vai "hỏi lưu file", và QCfile bận tới mức chưa nhận lệnh đóng: không đóng.
+                // Vai "hỏi lưu file": không đóng.
                 (WM_CLOSE, 1) => LRESULT(0),
                 // Vai QCfile đang chép file: ẩn đi để làm nốt.
                 (WM_CLOSE, 2) => {
@@ -294,7 +294,7 @@ mod tests {
             return;
         };
         let (class, style, parent) = match role.as_str() {
-            "ban" | "ban-cu" | "cham" => (qcfile::MAIN, WS_OVERLAPPEDWINDOW | WS_VISIBLE, None),
+            "ban" | "ban-cu" => (qcfile::MAIN, WS_OVERLAPPEDWINDOW | WS_VISIBLE, None),
             "canh" => (qcfile::WATCHER, WINDOW_STYLE(0), Some(HWND_MESSAGE)),
             _ => (w!("QCTMAppMau"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, None),
         };
@@ -322,7 +322,7 @@ mod tests {
             )
             .unwrap();
             let on_close = match role.as_str() {
-                "hoi" | "cham" => 1,
+                "hoi" => 1,
                 "ban" | "ban-cu" => 2,
                 _ => 0,
             };
@@ -332,6 +332,30 @@ mod tests {
                     window,
                     qcfile::WORKING,
                     Some(HANDLE(std::ptr::dangling_mut())),
+                )
+                .unwrap();
+            }
+            if role.starts_with("ban") {
+                // Hộp tiến độ của Windows. Nhận lệnh đóng thì cả app mẫu thoát.
+                RegisterClassExW(&WNDCLASSEXW {
+                    cbSize: size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(sample_proc),
+                    lpszClassName: qcfile::PROGRESS,
+                    ..Default::default()
+                });
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    qcfile::PROGRESS,
+                    w!("97%"),
+                    style,
+                    0,
+                    0,
+                    300,
+                    200,
+                    None,
+                    None,
+                    None,
+                    None,
                 )
                 .unwrap();
             }
@@ -411,21 +435,6 @@ mod tests {
             assert!(!app.is_running());
             assert!(watcher.is_running());
         }
-    }
-
-    #[test]
-    fn qcfile_chua_kip_nhan_lenh_dong() {
-        let mut app = Sample::window("cham");
-        let target = app.target();
-        assert_eq!(ask(std::slice::from_ref(&target)), Ok(Outcome::Finishing));
-        assert!(app.is_running());
-        // Có hộp thoại đè lên thì QCfile đang hỏi thật.
-        let window = window::open().unwrap();
-        let window = window.iter().find(|window| window.pid == target.key.pid);
-        // SAFETY: cửa sổ của app mẫu vừa tìm thấy.
-        let _ = unsafe { EnableWindow(HWND(window.unwrap().handle as *mut _), false) };
-        let outcome = ask(&[target]);
-        assert!(matches!(outcome, Ok(Outcome::Waiting(_))), "{outcome:?}");
     }
 
     #[test]
