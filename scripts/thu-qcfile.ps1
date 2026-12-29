@@ -35,7 +35,9 @@ public static class Qc {
             uint pid; GetWindowThreadProcessId(w, out pid);
             if (pid != owner || !IsWindowVisible(w)) continue;
             var name = new StringBuilder(256); GetClassName(w, name, 256);
-            all.Append(name + " '" + Text(w) + "' " + (IsWindowEnabled(w) ? "mở; " : "bị khóa; "));
+            var child = new StringBuilder();
+            for (IntPtr c = IntPtr.Zero; (c = FindWindowEx(w, c, null, null)) != IntPtr.Zero;) { var type = new StringBuilder(256); GetClassName(c, type, 256); child.Append(type + " "); }
+            all.Append(w + " [" + child + "] " + name + " '" + Text(w) + "' " + (IsWindowEnabled(w) ? "mở; " : "bị khóa; "));
         }
         return all.ToString();
     }
@@ -200,6 +202,14 @@ function Test-Qcfile($Build) {
     Click-Close
     Start-Sleep -Milliseconds 700
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
+    $null = Wait-For 10 { $qcfile.HasExited -or [Qc]::Describe($qcfile.Id) }
+    Write-Host "Cửa sổ QCfile lúc chép: $([Qc]::Describe($qcfile.Id))"
+    $scope = [Windows.Automation.TreeScope]
+    $mine = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $qcfile.Id)
+    foreach ($shown in [Windows.Automation.AutomationElement]::RootElement.FindAll($scope::Children, $mine)) {
+        $parts = $shown.FindAll($scope::Descendants, [Windows.Automation.Condition]::TrueCondition)
+        Write-Host "Nội dung: $(($parts | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.') '$($_.Current.Name)' $($_.Current.ClassName)" }) -join ' | ')"
+    }
     $hasExited = $qcfile.WaitForExit(120000)
     Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq $expected) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)
