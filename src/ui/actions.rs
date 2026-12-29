@@ -817,3 +817,46 @@ pub fn copy(window: HWND, text: &str) {
         let _ = CloseClipboard();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Key;
+
+    #[test]
+    fn loi_hoi_buoc_dong() {
+        let target = |pid| Target {
+            key: Key { pid, created: 1 },
+            name: "qcfile.exe".into(),
+            path: None,
+        };
+        let targets = [target(1), target(2)];
+        let found = |is_working, is_watcher| Qcfile {
+            is_working,
+            is_watcher,
+        };
+        let text = |count, why, found| force_text(&targets[..count], why, &found);
+        assert_eq!(
+            text(1, Why::Chosen, found(false, false)),
+            "File chưa lưu sẽ mất."
+        );
+        assert_eq!(
+            text(2, Why::Tree, found(false, false)),
+            "Các tiến trình sẽ bị đóng: qcfile.exe (2). File chưa lưu sẽ mất. 2 tiến trình sẽ bị \
+             đóng cùng lúc."
+        );
+        // Mọi đường tới lệnh buộc đóng đều phải cảnh báo khi QCfile đang làm dở.
+        for why in [Why::Chosen, Why::Tree, Why::Hung, Why::NoWindow] {
+            let text = text(1, why, found(true, false));
+            assert!(
+                text.starts_with("QCfile đang làm dở việc với file. Buộc đóng bây giờ"),
+                "{text}"
+            );
+        }
+        let text = text(1, Why::NoWindow, found(false, true));
+        assert!(
+            text.starts_with("Đây là phần chạy nền của QCfile"),
+            "{text}"
+        );
+    }
+}

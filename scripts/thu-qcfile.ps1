@@ -63,6 +63,8 @@ function Open($File, $Arguments) {
 
 # ----- QCTaskManager -----
 $enabled = { [Qc]::IsWindowEnabled($script:button) }
+# Nút còn bật trong lúc app đang dựng cửa sổ, nên phải xem cả dòng đang chọn.
+$chosen = { [int][Qc]::SendMessage($script:list, 0x1032, $none, $none) -eq 1 -and (& $enabled) } # LVM_GETSELECTEDCOUNT
 function Status { [Qc]::Text($script:status) }
 function Dialog { [Qc]::Shown($script:app.Id, "#32770") }
 function Find-Controls {
@@ -108,7 +110,7 @@ function Get-Qcfile($Tag) {
 function Open-Qcfile($File, $Folder) {
     $script:qcfile = Open $File "`"$Folder`""
     if (-not (Wait-For 15 { ($script:main = [Qc]::Shown($script:qcfile.Id, "QCfileWindow")) -ne $none })) { throw "QCfile không hiện cửa sổ" }
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 1500 # Danh sách làm mới mỗi giây.
 }
 
 function Test-Qcfile($Build) {
@@ -116,14 +118,14 @@ function Test-Qcfile($Build) {
     $target = Join-Path $root "dich-$($Build.Version)"
     New-Item $target -ItemType Directory | Out-Null
     $watcher = Open $Build.File "--canh"
-    $hasWatcher = Wait-For 10 { [Qc]::FindWindowEx([IntPtr]-3, $none, "QCfileCanh", $null) -ne $none }
+    $hasWatcher = Wait-For 10 { [Qc]::FindWindowEx([IntPtr]-3, $none, "QCfileCanh", [NullString]::Value) -ne $none }
     Assert "$name`: có phần chạy nền" $hasWatcher "--canh đang chạy: $(-not $watcher.HasExited)"
 
     Open-Qcfile $Build.File $target
     Select-App "qcfile"
     Click-Close
     $null = Wait-For 8 { (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
-    Assert "$name`: đóng lúc rảnh" ((Status) -like "Đã đóng*" -and $qcfile.WaitForExit(1000) -and -not $watcher.HasExited) "'$(Status)', --canh còn: $(-not $watcher.HasExited)"
+    Assert "$name`: đóng lúc rảnh" ((Status) -like "Đã đóng*" -and $qcfile.WaitForExit(1000) -and -not $watcher.HasExited) "'$(Status)', mã thoát $($qcfile.ExitCode), --canh còn: $(-not $watcher.HasExited)"
 
     # Đặt cờ của QCfile 1.8.0 lên cửa sổ đang rảnh để thử hộp hỏi.
     Open-Qcfile $Build.File $target
@@ -163,7 +165,7 @@ function Test-Qcfile($Build) {
     Start-Sleep -Milliseconds 700
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
     $hasExited = $qcfile.WaitForExit(120000)
-    Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq 0) "sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
+    Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq 0) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)
     Assert "$name`: file chép đủ và đúng" ($copied.Count -eq 1 -and $copied[0].Name -eq "lon.bin" -and (Get-FileHash $copied[0].FullName).Hash -eq $bigHash) "$($copied | ForEach-Object { "$($_.Name) $($_.Length)" })"
     Assert "$name`: phần chạy nền vẫn còn" (-not $watcher.HasExited) "--canh còn: $(-not $watcher.HasExited)"
@@ -190,16 +192,22 @@ try {
     $notepad = Open "notepad"
     Start-Sleep -Seconds 1
     $app = Open-Seen $notepad
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     Find-Controls
-    $isChosen = Wait-For 10 $enabled
+    $isChosen = Wait-For 10 $chosen
+    Write-Host "Sau $($watch.ElapsedMilliseconds) ms: chọn được $isChosen, list $list, nút $button, '$(Status)'"
     Click-Close
+    foreach ($index in 1..15) {
+        Write-Host "  $($watch.ElapsedMilliseconds) ms: $([Qc]::SendMessage($list, 0x1032, $none, $none)) dòng được chọn, nút bật: $(& $enabled), '$(Status)', hộp thoại $(Dialog), Notepad đã đóng: $($notepad.HasExited)"
+        Start-Sleep -Milliseconds 200
+    }
     Assert "--xem khi app chưa mở: chọn đúng Notepad" ($isChosen -and $notepad.WaitForExit(6000) -and -not $other.HasExited) "'$(Status)'"
 
     $notepad = Open "notepad"
     Start-Sleep -Milliseconds 500
     $second = Open-Seen $notepad
     $isHanded = $second.WaitForExit(5000) -and $second.ExitCode -eq 0
-    $isChosen = Wait-For 10 $enabled
+    $isChosen = Wait-For 10 $chosen
     Assert "--xem khi app đang mở: có chọn dòng" ($isHanded -and $isChosen) "'$(Status)'"
     $null = (Open-Seen $notepad 1).WaitForExit(5000)
     $null = Wait-For 10 { (Status) -eq "App này đã đóng." }
@@ -215,7 +223,7 @@ try {
     $null = [Qc]::SendMessage($window, 0x111, [IntPtr]111, $none)
     $isCompact = -not [Qc]::IsWindowVisible($search)
     $null = (Open-Seen $ping).WaitForExit(5000)
-    $isChosen = Wait-For 10 $enabled
+    $isChosen = Wait-For 10 $chosen
     Assert "--xem ở chế độ Ít chi tiết hơn: chuyển sang đầy đủ" ($isCompact -and $isChosen -and [Qc]::IsWindowVisible($search)) "chọn được: $isChosen"
     Click-Close
     $text = Read-Dialog (Wait-Dialog 8)
