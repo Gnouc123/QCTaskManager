@@ -3,6 +3,13 @@
 param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe", [int]$Opens = 10, [int]$Rounds = 6, [int]$Seconds = 5)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+# Mạng của máy ảo có lúc đứt giữa chừng: thử tối đa 3 lần, lần cuối vẫn lỗi thì báo lỗi.
+function Save-File($Url, $Path) {
+    foreach ($try in 1..3) {
+        try { Invoke-WebRequest $Url -OutFile $Path -UseBasicParsing; return }
+        catch { if ($try -eq 3) { throw }; Write-Host "Tải lỗi lần ${try}: $_"; Start-Sleep (15 * $try) }
+    }
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type @"
 using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;
@@ -31,8 +38,15 @@ public static class So {
 "@
 $folder = Join-Path $env:RUNNER_TEMP "ban-truoc"
 New-Item $folder -ItemType Directory | Out-Null
-$from = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download"
-foreach ($name in "QCTaskManager.zip", "SHA256SUMS.txt") { Invoke-WebRequest "$from/$name" -OutFile "$folder\$name" -UseBasicParsing }
+# Lúc đang phát hành, bản mới nhất chính là bản này và chưa có file, nên tìm bản gần nhất khác số và đã có file.
+$own = "v$((Get-Item $Exe).VersionInfo.FileVersion)"
+$headers = @{ "User-Agent" = "so-voi-ban-truoc" }
+if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+$releases = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases" -Headers $headers
+$last = $releases | Where-Object { $_.tag_name -ne $own -and $_.assets.name -contains "QCTaskManager.zip" } | Select-Object -First 1
+if (-not $last) { throw "Không thấy bản đã phát hành nào để so" }
+$from = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$($last.tag_name)"
+foreach ($name in "QCTaskManager.zip", "SHA256SUMS.txt") { Save-File "$from/$name" "$folder\$name" }
 $hash = (Get-FileHash "$folder\QCTaskManager.zip").Hash
 if (-not (Select-String -Path "$folder\SHA256SUMS.txt" -Pattern "^$hash" -Quiet)) { throw "Bản tải về không khớp SHA256SUMS.txt" }
 Expand-Archive "$folder\QCTaskManager.zip" "$folder\goi"
