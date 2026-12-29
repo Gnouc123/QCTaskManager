@@ -48,9 +48,7 @@ $path = (Resolve-Path $Exe).Path
 $root = Join-Path $env:RUNNER_TEMP "thu-qcfile"
 if (Test-Path $root) { throw "Thư mục thử đã có sẵn: $root" }
 $source = Join-Path $root "nguon"
-$env:QCFILE_DU_LIEU = Join-Path $root "du-lieu"
-New-Item $source, $env:QCFILE_DU_LIEU -ItemType Directory -Force | Out-Null
-"che-do-thu=khong`r`ncua-so=0 0 900 600`r`n" | Set-Content (Join-Path $env:QCFILE_DU_LIEU "cai-dat.txt") -NoNewline -Encoding utf8
+New-Item $source -ItemType Directory -Force | Out-Null
 $opened = New-Object Collections.ArrayList
 function Open($File, $Arguments) {
     $options = @{ FilePath = $File; PassThru = $true }
@@ -110,6 +108,10 @@ function Get-Qcfile($Tag) {
     [pscustomobject]@{ File = $file; Hash = $hash; Version = (Get-Item $file).VersionInfo.FileVersion }
 }
 function Open-Qcfile($File, $Folder) {
+    # Dữ liệu mới cho mỗi lần mở: lần trước thoát với mã lỗi thì QCfile mở lên sẽ hỏi về việc dở dang.
+    $env:QCFILE_DU_LIEU = Join-Path $root "du-lieu-$([guid]::NewGuid())"
+    New-Item $env:QCFILE_DU_LIEU -ItemType Directory | Out-Null
+    "che-do-thu=khong`r`ncua-so=0 0 900 600`r`n" | Set-Content (Join-Path $env:QCFILE_DU_LIEU "cai-dat.txt") -NoNewline -Encoding utf8
     $script:qcfile = Open $File "`"$Folder`""
     if (-not (Wait-For 15 { ($script:main = [Qc]::Shown($script:qcfile.Id, "QCfileWindow")) -ne $none })) { throw "QCfile không hiện cửa sổ" }
     Start-Sleep -Milliseconds 1500 # Danh sách làm mới mỗi giây.
@@ -174,7 +176,7 @@ function Test-Qcfile($Build) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $null = Wait-For 8 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
     $isBusy = -not $qcfile.HasExited
-    Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy"
+    Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog))"
     Click-Close
     Start-Sleep -Milliseconds 700
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
