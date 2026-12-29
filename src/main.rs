@@ -38,6 +38,16 @@ fn main() -> ExitCode {
         win::startup::enable();
         win::startup::mark("Windows nạp xong app");
     }
+    // App khác nhờ mở lên và chọn sẵn một tiến trình. Tham số hỏng thì mở như thường.
+    let wanted = match &command {
+        Some(arg) if arg == "--xem" => {
+            let mut number = || args.next()?.into_string().ok();
+            number()
+                .zip(number())
+                .and_then(|(pid, created)| model::parse_key(&pid, &created))
+        }
+        _ => None,
+    };
     if command.as_deref() == Some("--xuat".as_ref()) {
         let result = match args.next() {
             Some(path) => export::run(path.as_ref()),
@@ -83,7 +93,7 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    match ui::run(timing, is_reopened || is_checking) {
+    match ui::run(timing, is_reopened || is_checking, wanted) {
         Ok(()) => ExitCode::SUCCESS,
         Err(_) if is_checking => ExitCode::FAILURE,
         Err(error) => {

@@ -1,0 +1,52 @@
+//! Nhận ra QCfile, app quản lý file của cùng tác giả, để đóng nó cho đúng. Chỉ đọc, và chỉ gọi khi
+//! người dùng bấm đóng, không gọi theo nhịp đọc.
+//!
+//! Tên lớp cửa sổ và tên thuộc tính dưới đây do QCfile đặt; hai app phải dùng đúng một tên.
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetPropW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible,
+};
+use windows::core::{PCWSTR, w};
+
+/// Cửa sổ ẩn của `qcfile.exe --canh`, phần chạy nền chuyển cửa sổ Explorer sang QCfile.
+pub const WATCHER: PCWSTR = w!("QCfileCanh");
+pub const MAIN: PCWSTR = w!("QCfileWindow");
+/// Có ở cửa sổ chính khi đang có việc sửa file chưa xong (QCfile từ 1.8.0).
+pub const WORKING: PCWSTR = w!("QCfileDangLam");
+
+/// Cửa sổ có thể đổi thứ tự trong lúc tìm, nên phải có giới hạn để không tìm mãi.
+const MOST: usize = 100;
+
+/// PID của các tiến trình `qcfile.exe --canh`.
+pub fn watchers() -> Vec<u32> {
+    find(Some(HWND_MESSAGE), WATCHER).map(pid_of).collect()
+}
+
+/// QCfile này đang làm dở việc với file: có thuộc tính báo đang làm, hoặc cửa sổ đang ẩn, vì QCfile
+/// trước 1.8.0 nhận lệnh đóng thì ẩn đi, làm xong mới thoát.
+pub fn is_working(pid: u32) -> bool {
+    find(None, MAIN).any(|window| {
+        // SAFETY: hai hàm chỉ hỏi thông tin; cửa sổ đã mất thì chúng trả về rỗng.
+        let is_busy = unsafe {
+            !GetPropW(window, WORKING).is_invalid() || !IsWindowVisible(window).as_bool()
+        };
+        // Hỏi PID sau cùng: cửa sổ vừa mất thì PID là 0, không bị coi là đang ẩn.
+        is_busy && pid_of(window) == pid
+    })
+}
+
+fn find(parent: Option<HWND>, class: PCWSTR) -> impl Iterator<Item = HWND> {
+    // SAFETY: tên lớp là chuỗi tĩnh; không còn cửa sổ nào thì hàm báo lỗi.
+    let next = move |after: Option<HWND>| unsafe {
+        FindWindowExW(parent, after, class, PCWSTR::null()).ok()
+    };
+    std::iter::successors(next(None), move |window| next(Some(*window))).take(MOST)
+}
+
+fn pid_of(window: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: `pid` là biến cục bộ; cửa sổ đã mất thì nó vẫn là 0.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    pid
+}

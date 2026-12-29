@@ -240,6 +240,14 @@ pub fn rows(
     rows
 }
 
+/// Khoá của nhóm có tiến trình này. Phải trùng cả giờ tạo, vì Windows dùng lại PID.
+pub fn group_of(items: &[Item], key: Key) -> Option<Arc<str>> {
+    items
+        .iter()
+        .find(|item| item.members.iter().any(|member| member.key == key))
+        .map(|item| item.key.clone())
+}
+
 /// So theo cột số. Dòng chưa có số luôn nằm cuối.
 fn compare(column: Column, a: &Numbers, b: &Numbers, descending: bool) -> Ordering {
     let value = |numbers: &Numbers| match column {
@@ -297,6 +305,21 @@ mod tests {
             open: HashSet::new(),
             is_compact: false,
         }
+    }
+
+    #[test]
+    fn tim_nhom_theo_tien_trinh() {
+        let mut items = [
+            item("a", Section::App, None, 1),
+            item("b", Section::Background, None, 3),
+        ];
+        items[0].members[0].key.pid = 9;
+        let find = |pid, created| group_of(&items, Key { pid, created });
+        assert_eq!(find(2, 1).as_deref(), Some("b"));
+        assert_eq!(find(9, 1).as_deref(), Some("a"));
+        assert_eq!(find(5, 1), None);
+        // Đúng PID nhưng sai giờ tạo: PID đã thuộc về app khác.
+        assert_eq!(find(2, 7), None);
     }
 
     #[test]
