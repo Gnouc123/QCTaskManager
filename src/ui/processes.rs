@@ -492,6 +492,7 @@ pub fn on_tick() {
         }
         Some(Ok(Data::Processes(tick))) => {
             let status = status(tick.processes, tick.memory.as_ref());
+            let is_partial = tick.is_partial;
             with_state(|state| {
                 for path in tick.items.iter().filter_map(|item| item.path.as_ref()) {
                     state.name(path);
@@ -504,7 +505,10 @@ pub fn on_tick() {
             update_heads();
             set_status(status);
             rebuild(is_held());
-            select_wanted();
+            // Chọn theo khoá tạm thì lần đọc sau sẽ mất dòng đang chọn.
+            if !is_partial {
+                select_wanted();
+            }
         }
     }
 }

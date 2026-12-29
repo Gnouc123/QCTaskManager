@@ -146,11 +146,23 @@ function Test-Qcfile($Build) {
     $null = Wait-For 8 { (Status) -like "Đã đóng*" }
     Assert "$name`: bấm Làm xong rồi đóng" ((Status) -like "Đã đóng*" -and $qcfile.WaitForExit(1000)) "'$(Status)'"
 
+    # Mã thoát khi bấm X của chính QCfile lúc đang chép, để so: QCfile 1.7.0 tự thoát với mã lỗi dù chép đủ.
+    Open-Qcfile $Build.File $target
+    Set-Clipboard -LiteralPath $small
+    $null = [Qc]::PostMessage($main, 0x111, [IntPtr]119, $none) # Lệnh Dán của QCfile
+    $null = Wait-For 10 { @(Get-ChildItem $target -Force).Count -gt 0 }
+    $null = [Qc]::PostMessage($main, 0x10, $none, $none) # WM_CLOSE
+    $wasBusy = -not $qcfile.WaitForExit(500)
+    if (-not $wasBusy -or -not $qcfile.WaitForExit(60000)) { throw "Không đóng thử được QCfile lúc đang chép" }
+    $expected = $qcfile.ExitCode
+    Write-Host "Bấm X của QCfile lúc đang chép: mã thoát $expected"
+    Get-ChildItem $target -Force | Remove-Item
+
     # Chép file lớn rồi đóng giữa chừng.
     Open-Qcfile $Build.File $target
     Select-App "qcfile"
     Set-Clipboard -LiteralPath $big
-    $null = [Qc]::PostMessage($main, 0x111, [IntPtr]119, $none) # Lệnh Dán của QCfile
+    $null = [Qc]::PostMessage($main, 0x111, [IntPtr]119, $none)
     Assert "$name`: bắt đầu chép" (Wait-For 10 { @(Get-ChildItem $target -Force).Count -gt 0 }) "$(Get-ChildItem $target -Force)"
     $hasFlag = [Qc]::GetProp($main, "QCfileDangLam") -ne $none
     Click-Close
@@ -167,7 +179,7 @@ function Test-Qcfile($Build) {
     Start-Sleep -Milliseconds 700
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
     $hasExited = $qcfile.WaitForExit(120000)
-    Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq 0) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
+    Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq $expected) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)
     Assert "$name`: file chép đủ và đúng" ($copied.Count -eq 1 -and $copied[0].Name -eq "lon.bin" -and (Get-FileHash $copied[0].FullName).Hash -eq $bigHash) "$($copied | ForEach-Object { "$($_.Name) $($_.Length)" })"
     Assert "$name`: phần chạy nền vẫn còn" (-not $watcher.HasExited) "--canh còn: $(-not $watcher.HasExited)"
@@ -194,15 +206,9 @@ try {
     $notepad = Open "notepad"
     Start-Sleep -Seconds 1
     $app = Open-Seen $notepad
-    $watch = [Diagnostics.Stopwatch]::StartNew()
     Find-Controls
     $isChosen = Wait-For 10 $chosen
-    Write-Host "Sau $($watch.ElapsedMilliseconds) ms: chọn được $isChosen, list $list, nút $button, '$(Status)'"
     Click-Close
-    foreach ($index in 1..15) {
-        Write-Host "  $($watch.ElapsedMilliseconds) ms: $([Qc]::SendMessage($list, 0x1032, $none, $none)) dòng được chọn, nút bật: $(& $enabled), '$(Status)', hộp thoại $(Dialog), Notepad đã đóng: $($notepad.HasExited)"
-        Start-Sleep -Milliseconds 200
-    }
     Assert "--xem khi app chưa mở: chọn đúng Notepad" ($isChosen -and $notepad.WaitForExit(6000) -and -not $other.HasExited) "'$(Status)'"
 
     $notepad = Open "notepad"
@@ -241,6 +247,10 @@ try {
     foreach ($index in 1..$FileMb) { [BitConverter]::GetBytes($index).CopyTo($block, 0); $stream.Write($block, 0, $block.Length) }
     $stream.Dispose()
     $bigHash = (Get-FileHash $big).Hash
+    $small = Join-Path $source "vua.bin"
+    $stream = [IO.File]::Create($small)
+    foreach ($index in 1..512) { $stream.Write($block, 0, $block.Length) }
+    $stream.Dispose()
 
     $known = Get-Qcfile "v1.7.0"
     $latest = Get-Qcfile ""

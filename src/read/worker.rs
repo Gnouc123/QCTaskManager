@@ -144,6 +144,8 @@ pub struct Tick {
     pub disk: Option<f64>,
     /// Bộ đếm ổ đĩa chưa mở xong.
     pub is_disk_loading: bool,
+    /// Lần đọc đầu, chưa có đường dẫn. Lần sau có đường dẫn thì khoá của các nhóm đổi.
+    pub is_partial: bool,
 }
 
 /// Phần dùng chung giữa luồng đọc và cửa sổ.
@@ -692,6 +694,7 @@ impl SourceOfTicks {
             memory: system::memory().ok(),
             disk: disk.filter(|_| !is_disk_loading),
             is_disk_loading,
+            is_partial: is_first,
         }))
     }
 

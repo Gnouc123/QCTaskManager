@@ -1,6 +1,6 @@
 ﻿# So bản vừa build với bản đang phát hành: tốc độ mở, RAM riêng, CPU. Hai bản chạy xen kẽ, lấy số giữa.
 # Máy ảo GitHub chỉ để phát hiện bản nặng hơn, không để kết luận cho máy đích.
-param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe", [int]$Opens = 10, [int]$Rounds = 3, [int]$Seconds = 5)
+param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe", [int]$Opens = 10, [int]$Rounds = 6, [int]$Seconds = 5)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
