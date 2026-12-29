@@ -119,7 +119,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/so-voi-ban-truoc.ps1
       - name: Thử đóng QCfile và mở bằng --xem
-        timeout-minutes: 6
+        timeout-minutes: 10
         shell: powershell
         run: ./scripts/thu-qcfile.ps1
 

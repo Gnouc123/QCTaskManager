@@ -36,6 +36,11 @@ pub fn is_working(pid: u32) -> bool {
     })
 }
 
+/// Đây là cửa sổ chính của QCfile.
+pub fn is_main(window: isize) -> bool {
+    find(None, MAIN).any(|main| main.0 as isize == window)
+}
+
 fn find(parent: Option<HWND>, class: PCWSTR) -> impl Iterator<Item = HWND> {
     // SAFETY: tên lớp là chuỗi tĩnh; không còn cửa sổ nào thì hàm báo lỗi.
     let next = move |after: Option<HWND>| unsafe {

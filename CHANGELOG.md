@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 1.2.1
+- Đóng QCfile lúc nó đang chép file trên ổ đĩa chậm: app báo đúng là QCfile đang làm nốt và sẽ tự thoát, không còn báo nhầm là nó đang chờ bạn trả lời.
+- Bản này gồm mọi thay đổi của 1.2.0. Bản 1.2.0 chưa từng có file để tải.
+
 ## 1.2.0
 - Đóng QCfile xong không còn báo nhầm "còn chạy nền". Phần chạy nền của QCfile, dùng để chuyển cửa sổ Explorer sang QCfile, được chừa lại. Muốn đóng nó thì chọn riêng nó; app sẽ nói rõ đóng thì mất gì.
 - QCfile đang chép, chuyển hay xóa file: app báo là nó đang làm nốt và sẽ tự thoát, không mời buộc đóng nữa. Với QCfile từ bản 1.8.0, app còn hỏi trước khi đóng.
