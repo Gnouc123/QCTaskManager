@@ -2,6 +2,13 @@
 param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe", [int]$FileMb = 2048)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+# Mạng của máy ảo có lúc đứt giữa chừng: thử tối đa 3 lần, lần cuối vẫn lỗi thì báo lỗi.
+function Save-File($Url, $Path) {
+    foreach ($try in 1..3) {
+        try { Invoke-WebRequest $Url -OutFile $Path -UseBasicParsing; return }
+        catch { if ($try -eq 3) { throw }; Write-Host "Tải lỗi lần ${try}: $_"; Start-Sleep (15 * $try) }
+    }
+}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @"
@@ -113,7 +120,7 @@ function Get-Qcfile($Tag) {
     $from = if ($Tag) { "https://github.com/Gnouc123/QCfile/releases/download/$Tag" } else { "https://github.com/Gnouc123/QCfile/releases/latest/download" }
     $folder = Join-Path $root "ban-$(if ($Tag) { $Tag } else { 'moi-nhat' })"
     New-Item $folder -ItemType Directory | Out-Null
-    foreach ($name in "qcfile.exe", "SHA256SUMS.txt") { Invoke-WebRequest "$from/$name" -OutFile (Join-Path $folder $name) -UseBasicParsing }
+    foreach ($name in "qcfile.exe", "SHA256SUMS.txt") { Save-File "$from/$name" (Join-Path $folder $name) }
     $file = Join-Path $folder "qcfile.exe"
     $hash = (Get-FileHash $file -Algorithm SHA256).Hash
     if (-not (Select-String -Path (Join-Path $folder "SHA256SUMS.txt") -Pattern "^$hash\s+qcfile\.exe" -Quiet)) { throw "qcfile.exe tải về không khớp SHA256SUMS.txt" }
