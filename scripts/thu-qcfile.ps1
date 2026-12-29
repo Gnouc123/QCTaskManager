@@ -69,6 +69,8 @@ function Status { [Qc]::Text($script:status) }
 function Dialog { [Qc]::Shown($script:app.Id, "#32770") }
 function Find-Controls {
     $null = Wait-For 10 { ($script:window = [Qc]::Shown($script:app.Id, "QCTaskManagerMain")) -ne $none }
+    # Khung hiện trước, các nút được tạo sau; nút này được tạo cuối cùng.
+    $null = Wait-For 10 { [Qc]::GetDlgItem($window, 111) -ne $none }
     $script:list = [Qc]::GetDlgItem($window, 101)
     $script:search = [Qc]::GetDlgItem($window, 102)
     $script:status = [Qc]::GetDlgItem($window, 103)
