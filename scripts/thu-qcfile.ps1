@@ -54,7 +54,10 @@ public static class Qc {
 $failures = New-Object Collections.ArrayList
 function Assert($Name, $Pass, $Detail) {
     Write-Host "$(if ($Pass) { 'ĐẠT' } else { 'LỖI' })  $Name`: $Detail"
-    if (-not $Pass) { $null = $failures.Add($Name) }
+    if ($Pass) { return }
+    $null = $failures.Add($Name)
+    # Hộp thoại còn sót làm các mục sau hỏng theo.
+    if ($script:app -and (Dialog) -ne $none) { Answer 2 }
 }
 function Wait-For($Seconds, $Test) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -204,12 +207,6 @@ function Test-Qcfile($Build) {
     Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
     $null = Wait-For 10 { $qcfile.HasExited -or [Qc]::Describe($qcfile.Id) }
     Write-Host "Cửa sổ QCfile lúc chép: $([Qc]::Describe($qcfile.Id))"
-    $scope = [Windows.Automation.TreeScope]
-    $mine = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $qcfile.Id)
-    foreach ($shown in [Windows.Automation.AutomationElement]::RootElement.FindAll($scope::Children, $mine)) {
-        $parts = $shown.FindAll($scope::Descendants, [Windows.Automation.Condition]::TrueCondition)
-        Write-Host "Nội dung: $(($parts | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace 'ControlType.') '$($_.Current.Name)' $($_.Current.ClassName)" }) -join ' | ')"
-    }
     $hasExited = $qcfile.WaitForExit(120000)
     Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq $expected) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)
@@ -234,17 +231,21 @@ function Test-Qcfile($Build) {
 try {
     # ----- --xem -----
     function Open-Seen($Process, $Shift = 0) { Open $path "--xem $($Process.Id) $($Process.StartTime.ToFileTimeUtc() + $Shift)" }
+    # Máy ảo bận thì Notepad mở chậm; chưa có cửa sổ thì app coi nó là chạy nền.
+    function Open-Notepad {
+        $process = Open "notepad"
+        if (-not (Wait-For 20 { [Qc]::Shown($process.Id, "Notepad") -ne $none })) { throw "Notepad không hiện cửa sổ" }
+        $process
+    }
     $other = Open "charmap"
-    $notepad = Open "notepad"
-    Start-Sleep -Seconds 1
+    $notepad = Open-Notepad
     $app = Open-Seen $notepad
     Find-Controls
     $isChosen = Wait-For 10 $chosen
     Click-Close
     Assert "--xem khi app chưa mở: chọn đúng Notepad" ($isChosen -and $notepad.WaitForExit(6000) -and -not $other.HasExited) "'$(Status)'"
 
-    $notepad = Open "notepad"
-    Start-Sleep -Milliseconds 500
+    $notepad = Open-Notepad
     $second = Open-Seen $notepad
     $isHanded = $second.WaitForExit(5000) -and $second.ExitCode -eq 0
     $isChosen = Wait-For 10 $chosen
