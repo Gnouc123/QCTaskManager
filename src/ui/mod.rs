@@ -46,6 +46,7 @@ pub use replace::uninstall;
 use processes::Selection;
 use settings::Settings;
 
+use crate::model::Key;
 use crate::read::worker::{Extras, VIEWS, View, Worker};
 use crate::win::{elevation, startup as timing};
 
@@ -112,7 +113,9 @@ const WM_TICK: u32 = WM_APP + 1;
 const WM_DETAILS: u32 = WM_APP + 2;
 /// Việc đóng app, chạy lệnh... ở luồng riêng đã xong.
 const WM_ACTION: u32 = WM_APP + 3;
-/// Người dùng mở app lần nữa, nên đưa cửa sổ này lên.
+/// Người dùng mở app lần nữa, nên đưa cửa sổ này lên. Kèm PID (WPARAM) và giờ tạo (LPARAM) thì chọn
+/// luôn tiến trình đó. QCfile cũng gửi tin này, nên không được đổi số, ý nghĩa và `CLASS_NAME`.
+/// Tin đi qua được cả khi app có quyền quản trị, nên không được dùng để làm gì hơn là chọn dòng.
 const WM_SHOW: u32 = WM_APP + 4;
 
 /// Tham số khi app tự mở lại với quyền quản trị: bản cũ sắp đóng nên không nhường cho nó.
@@ -446,7 +449,7 @@ fn step_tab(controls: Controls, is_back: bool) {
 }
 
 /// Mở cửa sổ chính và chạy tới khi người dùng đóng. App đang mở thì đưa cửa sổ đó lên.
-pub fn run(timing: Option<OsString>, is_reopened: bool) -> Result<()> {
+pub fn run(timing: Option<OsString>, is_reopened: bool, wanted: Option<Key>) -> Result<()> {
     // SAFETY: các con trỏ truyền vào là hằng chuỗi tĩnh hoặc biến cục bộ còn sống khi gọi;
     // `window_proc` có đúng chữ ký mà Windows yêu cầu.
     unsafe {
@@ -456,7 +459,12 @@ pub fn run(timing: Option<OsString>, is_reopened: bool) -> Result<()> {
             let mut pid = 0;
             GetWindowThreadProcessId(window, Some(&mut pid));
             let _ = AllowSetForegroundWindow(pid);
-            let _ = PostMessageW(Some(window), WM_SHOW, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                Some(window),
+                WM_SHOW,
+                WPARAM(wanted.map_or(0, |key| key.pid as usize)),
+                LPARAM(wanted.map_or(0, |key| key.created as isize)),
+            );
             return Ok(());
         }
         // Đo tốc độ mở thì luôn đo ở tab Tiến trình.
@@ -583,6 +591,9 @@ pub fn run(timing: Option<OsString>, is_reopened: bool) -> Result<()> {
         let _ = SetFocus(Some(body(shown, view())));
         if !timing::is_on() {
             replace::check_returned(controls);
+        }
+        if let Some(key) = wanted {
+            processes::reveal_process(key);
         }
         message_loop(controls)?;
     }
@@ -1035,6 +1046,10 @@ extern "system" fn window_proc(
                     let _ = ShowWindow(window, SW_RESTORE);
                 }
                 let _ = SetForegroundWindow(window);
+                let pid = u32::try_from(wparam.0).unwrap_or(0);
+                if let Some(key) = Key::received(pid, lparam.0 as u64) {
+                    processes::reveal_process(key);
+                }
                 LRESULT(0)
             }
             WM_INITMENUPOPUP => {

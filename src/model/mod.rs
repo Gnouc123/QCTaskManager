@@ -25,6 +25,23 @@ pub struct Key {
     pub created: u64,
 }
 
+/// PID và giờ tạo mà app khác gửi sang bằng chữ. Chữ lạ, số 0 hoặc số quá lớn thì `None`.
+pub fn parse_key(pid: &str, created: &str) -> Option<Key> {
+    // `parse` của Rust nhận cả dấu cộng ở đầu.
+    let is_number = |text: &str| text.bytes().all(|letter| letter.is_ascii_digit());
+    if !is_number(pid) || !is_number(created) {
+        return None;
+    }
+    Key::received(pid.parse().ok()?, created.parse().ok()?)
+}
+
+impl Key {
+    /// Số 0 là không chỉ tiến trình nào.
+    pub fn received(pid: u32, created: u64) -> Option<Self> {
+        (pid != 0 && created != 0).then_some(Self { pid, created })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Process {
     pub key: Key,
@@ -174,6 +191,37 @@ pub(crate) mod tests {
     }
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    #[test]
+    fn doc_pid_va_gio_tao() {
+        let created = 134_114_112_000_000_000;
+        assert_eq!(
+            parse_key("4321", "134114112000000000"),
+            Some(Key { pid: 4321, created })
+        );
+        assert_eq!(
+            parse_key("4294967295", "18446744073709551615"),
+            Some(Key {
+                pid: u32::MAX,
+                created: u64::MAX
+            })
+        );
+        for (pid, created) in [
+            ("", "1"),
+            ("1", ""),
+            ("0", "1"),
+            ("1", "0"),
+            ("+1", "1"),
+            ("-1", "1"),
+            ("1", " 1"),
+            ("a", "1"),
+            ("1", "0x1"),
+            ("4294967296", "1"),
+            ("1", "18446744073709551616"),
+        ] {
+            assert_eq!(parse_key(pid, created), None, "{pid:?} {created:?}");
+        }
+    }
 
     #[test]
     fn mot_luong_chay_het_suc() {

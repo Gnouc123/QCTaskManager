@@ -21,8 +21,9 @@ use super::processes::{self, Selection};
 use super::{Controls, WM_ACTION, boost, dialogs, process_details, services, startup, users};
 use crate::act::close::{self, Outcome};
 use crate::act::tune::{self, Failure, PRIORITIES};
-use crate::act::{Refusal, check, explorer, run};
+use crate::act::{Refusal, Target, check, explorer, run};
 use crate::read::worker::View;
+use crate::read::{qcfile, window};
 use crate::replace::{self, Action};
 use crate::tweak;
 use crate::win::{self, elevation};
@@ -114,8 +115,31 @@ pub fn popup(window: HWND, place: POINT, choices: &[Choice]) -> usize {
     }
 }
 
+/// Vì sao hỏi buộc đóng.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Why {
+    /// Người dùng tự chọn trong thực đơn.
+    Chosen,
+    /// Người dùng chọn Kết thúc cả cây.
+    Tree,
+    Hung,
+    NoWindow,
+}
+
+/// Những gì đã biết về QCfile trước khi hỏi buộc đóng.
+pub struct Qcfile {
+    /// Đang làm dở việc với file.
+    is_working: bool,
+    /// Người dùng chọn riêng phần chạy nền.
+    is_watcher: bool,
+}
+
 /// Kết quả của một việc chạy ở luồng riêng.
 pub enum Done {
+    /// QCfile đang làm dở việc với file, phải hỏi trước khi đóng.
+    Working(Selection),
+    /// Đã xem xong, giờ hỏi trước khi buộc đóng.
+    Confirm(Selection, Why, Qcfile),
     Ask(Selection, Result<Outcome, Refusal>),
     Force(Selection, Result<Outcome, Refusal>),
     Explorer(Result<(), explorer::Failure>),
@@ -290,13 +314,41 @@ pub fn close_selected(controls: Controls) {
     set_busy(controls, true);
     processes::set_note(Some(format!("Đang đợi {} đóng...", selection.name)));
     spawn(controls.window, move || {
-        let result = close::ask(&selection.targets);
-        Done::Ask(selection, result)
+        let is_working = window::open().unwrap_or_default().iter().any(|window| {
+            let mut targets = selection.targets.iter();
+            targets.any(|target| target.key.pid == window.pid) && qcfile::is_working(window.pid)
+        });
+        match is_working {
+            true => Done::Working(selection),
+            false => ask(selection),
+        }
     });
 }
 
-/// Hỏi rồi buộc đóng. `why` là lý do mời, để trống khi người dùng tự chọn trong thực đơn.
-fn force(controls: Controls, selection: Selection, why: &str) {
+fn ask(selection: Selection) -> Done {
+    let result = close::ask(&selection.targets);
+    Done::Ask(selection, result)
+}
+
+/// QCfile đang làm dở việc với file: nói trước là nó sẽ làm nốt rồi mới thoát.
+fn close_working(controls: Controls, selection: Selection) {
+    processes::set_note(None);
+    let is_agreed = dialogs::ask(
+        controls.window,
+        "QCfile đang làm dở việc với file",
+        "Đóng bây giờ thì cửa sổ ẩn đi, QCfile làm nốt rồi tự thoát.",
+        "Làm xong rồi đóng",
+        "Hủy",
+        false,
+    );
+    if is_agreed {
+        let note = format!("Đang đợi {} đóng...", selection.name);
+        start(controls, &note, move || ask(selection));
+    }
+}
+
+/// Xem qua rồi hỏi buộc đóng.
+fn force(controls: Controls, selection: Selection, why: Why) {
     if IS_BUSY.get() {
         return;
     }
@@ -304,20 +356,59 @@ fn force(controls: Controls, selection: Selection, why: &str) {
         processes::set_note(Some(reason(refusal).to_owned()));
         return;
     }
-    let count = match selection.targets.len() {
+    set_busy(controls, true);
+    spawn(controls.window, move || {
+        // Bỏ trước khi hỏi, để hộp thoại kể đúng số tiến trình sẽ đóng.
+        let targets = close::without_watchers(&selection.targets);
+        let watchers = qcfile::watchers();
+        let pids = || targets.iter().map(|target| target.key.pid);
+        let found = Qcfile {
+            is_working: pids().any(qcfile::is_working),
+            is_watcher: pids().all(|pid| watchers.contains(&pid)),
+        };
+        Done::Confirm(
+            Selection {
+                targets,
+                ..selection
+            },
+            why,
+            found,
+        )
+    });
+}
+
+fn force_text(targets: &[Target], why: Why, found: &Qcfile) -> String {
+    if found.is_watcher {
+        return "Đây là phần chạy nền của QCfile, chuyển cửa sổ Explorer sang QCfile. Đóng nó thì có \
+                app sẽ lại mở Explorer tới khi bạn đăng nhập lại. Muốn tắt hẳn, dùng file \
+                Tra ve Explorer.cmd."
+            .to_owned();
+    }
+    let working = match found.is_working {
+        true => {
+            "QCfile đang làm dở việc với file. Buộc đóng bây giờ thì mục đang chép có thể thiếu \
+             hoặc hỏng. "
+        }
+        false => "",
+    };
+    let why = match why {
+        Why::Chosen => String::new(),
+        Why::Tree => format!("Các tiến trình sẽ bị đóng: {}. ", names(targets)),
+        Why::Hung => "App không phản hồi. ".to_owned(),
+        Why::NoWindow => "App chạy nền, không có cửa sổ để đóng nhẹ. ".to_owned(),
+    };
+    let count = match targets.len() {
         1 => String::new(),
         count => format!(" {count} tiến trình sẽ bị đóng cùng lúc."),
     };
-    let text = format!("{why}File chưa lưu sẽ mất.{count}");
+    format!("{working}{why}File chưa lưu sẽ mất.{count}")
+}
+
+/// Hỏi rồi buộc đóng.
+fn confirm_force(controls: Controls, selection: Selection, why: Why, found: Qcfile) {
+    let text = force_text(&selection.targets, why, &found);
     let heading = format!("Buộc đóng {}?", selection.name);
-    if !dialogs::ask(
-        controls.window,
-        &heading,
-        text.trim(),
-        "Buộc đóng",
-        "Hủy",
-        true,
-    ) || IS_BUSY.get()
+    if !dialogs::ask(controls.window, &heading, &text, "Buộc đóng", "Hủy", true) || IS_BUSY.get()
     {
         return;
     }
@@ -393,6 +484,14 @@ pub fn on_done(controls: Controls) {
     let done = std::mem::take(&mut *DONE.lock().unwrap_or_else(PoisonError::into_inner));
     for done in done {
         match done {
+            Done::Working(selection) => {
+                set_busy(controls, false);
+                close_working(controls, selection);
+            }
+            Done::Confirm(selection, why, found) => {
+                set_busy(controls, false);
+                confirm_force(controls, selection, why, found);
+            }
             Done::Ask(selection, result) => {
                 set_busy(controls, false);
                 asked(controls, selection, result);
@@ -470,6 +569,9 @@ fn asked(controls: Controls, selection: Selection, result: Result<Outcome, Refus
         Ok(Outcome::InBackground) => format!(
             "{name} đã đóng cửa sổ nhưng còn chạy nền. Muốn tắt hẳn thì bấm Đóng app lần nữa."
         ),
+        Ok(Outcome::Finishing) => {
+            "QCfile đang làm nốt việc với file và sẽ tự thoát. Đừng buộc đóng.".to_owned()
+        }
         Ok(Outcome::Waiting(window)) => {
             processes::set_note(None);
             let is_agreed = dialogs::ask(
@@ -487,15 +589,11 @@ fn asked(controls: Controls, selection: Selection, result: Result<Outcome, Refus
         }
         Ok(Outcome::Hung) => {
             processes::set_note(None);
-            return force(controls, selection, "App không phản hồi. ");
+            return force(controls, selection, Why::Hung);
         }
         Ok(Outcome::NoWindow) => {
             processes::set_note(None);
-            return force(
-                controls,
-                selection,
-                "App chạy nền, không có cửa sổ để đóng nhẹ. ",
-            );
+            return force(controls, selection, Why::NoWindow);
         }
         Ok(Outcome::Failed) => format!("Windows không đóng được {name}."),
         Err(refusal) => reason(refusal).to_owned(),
@@ -586,7 +684,7 @@ pub fn context_menu(controls: Controls, place: Option<POINT>) {
     };
     match chosen {
         ID_CLOSE => close_selected(controls),
-        ID_FORCE => force(controls, selection, ""),
+        ID_FORCE => force(controls, selection, Why::Chosen),
         ID_RESTART => restart_explorer(controls),
         ID_FOLDER => open_folder(controls, selection.path),
         ID_PROPERTIES => properties(controls, selection.path),
@@ -645,9 +743,18 @@ fn choose_cpus(controls: Controls, selection: &Selection) {
 
 /// Buộc đóng tiến trình đang chọn cùng mọi tiến trình do nó mở, sau khi kể đủ tên.
 fn force_tree(controls: Controls, selection: Selection) {
-    let targets = process_details::tree();
+    let selection = Selection {
+        name: format!("cả cây của {}", selection.name),
+        targets: process_details::tree(),
+        ..selection
+    };
+    force(controls, selection, Why::Tree);
+}
+
+/// Tên các tiến trình, tên trùng thì kèm số lượng.
+fn names(targets: &[Target]) -> String {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for target in &targets {
+    for target in targets {
         *counts.entry(&target.name).or_default() += 1;
     }
     let names: Vec<String> = counts
@@ -657,14 +764,7 @@ fn force_tree(controls: Controls, selection: Selection) {
             count => format!("{name} ({count})"),
         })
         .collect();
-    let why = format!("Các tiến trình sẽ bị đóng: {}. ", names.join(", "));
-    let name = format!("cả cây của {}", selection.name);
-    let selection = Selection {
-        name,
-        targets,
-        ..selection
-    };
-    force(controls, selection, &why);
+    names.join(", ")
 }
 
 pub fn open_folder(controls: Controls, path: Option<Arc<str>>) {
@@ -715,5 +815,48 @@ pub fn copy(window: HWND, text: &str) {
             }
         }
         let _ = CloseClipboard();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Key;
+
+    #[test]
+    fn loi_hoi_buoc_dong() {
+        let target = |pid| Target {
+            key: Key { pid, created: 1 },
+            name: "qcfile.exe".into(),
+            path: None,
+        };
+        let targets = [target(1), target(2)];
+        let found = |is_working, is_watcher| Qcfile {
+            is_working,
+            is_watcher,
+        };
+        let text = |count, why, found| force_text(&targets[..count], why, &found);
+        assert_eq!(
+            text(1, Why::Chosen, found(false, false)),
+            "File chưa lưu sẽ mất."
+        );
+        assert_eq!(
+            text(2, Why::Tree, found(false, false)),
+            "Các tiến trình sẽ bị đóng: qcfile.exe (2). File chưa lưu sẽ mất. 2 tiến trình sẽ bị \
+             đóng cùng lúc."
+        );
+        // Mọi đường tới lệnh buộc đóng đều phải cảnh báo khi QCfile đang làm dở.
+        for why in [Why::Chosen, Why::Tree, Why::Hung, Why::NoWindow] {
+            let text = text(1, why, found(true, false));
+            assert!(
+                text.starts_with("QCfile đang làm dở việc với file. Buộc đóng bây giờ"),
+                "{text}"
+            );
+        }
+        let text = text(1, Why::NoWindow, found(false, true));
+        assert!(
+            text.starts_with("Đây là phần chạy nền của QCfile"),
+            "{text}"
+        );
     }
 }

@@ -1,5 +1,11 @@
 # Thay đổi
 
+## 1.2.0
+- Đóng QCfile xong không còn báo nhầm "còn chạy nền". Phần chạy nền của QCfile, dùng để chuyển cửa sổ Explorer sang QCfile, được chừa lại. Muốn đóng nó thì chọn riêng nó; app sẽ nói rõ đóng thì mất gì.
+- QCfile đang chép, chuyển hay xóa file: app báo là nó đang làm nốt và sẽ tự thoát, không mời buộc đóng nữa. Với QCfile từ bản 1.8.0, app còn hỏi trước khi đóng.
+- Buộc đóng QCfile lúc đang làm dở vẫn được, nhưng có thêm câu cảnh báo.
+- App khác có thể nhờ QCTaskManager mở lên và chọn sẵn một app. Việc này chỉ chọn dòng, không đóng gì.
+
 ## 1.1.0
 - Tab Hiệu năng, mục Card đồ họa: mỗi bộ phận một biểu đồ như Task Manager, gồm 3D, Copy, Video Encode, Video Decode, hiện bốn biểu đồ cùng lúc. Bấm vào tên biểu đồ (hoặc phím 1 đến 4) để đổi sang bộ phận khác.
 - Chỉ hiện những bộ phận mà Windows báo là card có. Biểu đồ nhỏ ở cột trái vẫn là mức dùng chung.

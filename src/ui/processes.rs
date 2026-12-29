@@ -19,6 +19,7 @@ use super::{
     slow, startup, table, users,
 };
 use crate::act::Target;
+use crate::model::Key;
 use crate::model::list::{self, Column, Id, Item, Kind, Numbers, Row, SECTIONS, Title};
 use crate::model::performance::Memory;
 use crate::model::text;
@@ -39,6 +40,13 @@ fn column_width(column: Column) -> i32 {
 }
 const MIN_NAME_WIDTH: i32 = 160;
 const ROW_HEIGHT: i32 = 22;
+
+/// Dòng cần chọn ngay khi có danh sách mới.
+enum Wanted {
+    /// Theo khoá của nhóm.
+    App(Arc<str>),
+    Process(Key),
+}
 
 struct State {
     controls: Controls,
@@ -71,8 +79,9 @@ struct State {
     summary: String,
     /// Kết luận nặng nhất của phần chẩn đoán, hiện thay `summary` ở các tab khác.
     finding: Option<String>,
-    /// App cần chọn ngay khi có danh sách.
-    wanted: Option<Arc<str>>,
+    wanted: Option<Wanted>,
+    /// Lần đọc vừa rồi chưa thấy `wanted`. Lần đó có thể đã bắt đầu từ trước, nên đọc thêm một lần.
+    is_wanted_missing: bool,
     /// Câu về việc đóng app, hiện thay dòng trạng thái tới khi người dùng chọn dòng khác.
     note: Option<String>,
     /// Tên app theo đường dẫn. `None` là đã hỏi mà chưa có, hoặc file không ghi tên.
@@ -168,6 +177,7 @@ pub fn start(
         summary: String::new(),
         finding: None,
         wanted: None,
+        is_wanted_missing: false,
         note: None,
         names: HashMap::new(),
         icons: HIMAGELIST::default(),
@@ -482,6 +492,7 @@ pub fn on_tick() {
         }
         Some(Ok(Data::Processes(tick))) => {
             let status = status(tick.processes, tick.memory.as_ref());
+            let is_partial = tick.is_partial;
             with_state(|state| {
                 for path in tick.items.iter().filter_map(|item| item.path.as_ref()) {
                     state.name(path);
@@ -494,7 +505,10 @@ pub fn on_tick() {
             update_heads();
             set_status(status);
             rebuild(is_held());
-            select_wanted();
+            // Chọn theo khoá tạm thì lần đọc sau sẽ mất dòng đang chọn.
+            if !is_partial {
+                select_wanted();
+            }
         }
     }
 }
@@ -620,8 +634,27 @@ fn title(item: &Item, names: &HashMap<Arc<str>, Option<Title>>) -> Title {
 
 /// Mở tab Tiến trình và chọn một app, theo khoá của nhóm.
 pub fn reveal(app: Arc<str>) {
+    show_wanted(Wanted::App(app));
+}
+
+/// Mở tab Tiến trình và chọn app có tiến trình này. App khác gọi được hàm này qua `WM_SHOW`, nên chỉ
+/// chọn dòng, không làm gì với tiến trình.
+pub fn reveal_process(key: Key) {
+    // Chế độ Ít chi tiết hơn giấu app chạy nền.
+    if super::settings().extras.is_compact
+        && let Some(controls) = controls()
+    {
+        super::toggle_mode(controls);
+    }
+    show_wanted(Wanted::Process(key));
+}
+
+fn show_wanted(wanted: Wanted) {
     // Danh sách cũ có thể thiếu app này, nên chọn sau lần đọc mới.
-    with_state(|state| state.wanted = Some(app));
+    with_state(|state| {
+        state.wanted = Some(wanted);
+        state.is_wanted_missing = false;
+    });
     super::open_tab(View::Processes);
     if let Some(controls) = controls() {
         // SAFETY: ô tìm còn sống. Lệnh này báo EN_CHANGE, nên bộ lọc cũng được xoá.
@@ -631,24 +664,40 @@ pub fn reveal(app: Arc<str>) {
 }
 
 fn select_wanted() {
-    let Some(app) = with_state(|state| state.wanted.take()).flatten() else {
+    let Some((list, place, is_last)) = with_state(|state| {
+        let id = match state.wanted.as_ref()? {
+            Wanted::App(app) => Some(app.clone()),
+            Wanted::Process(key) => {
+                let items = state.tick.as_ref().map(|tick| &tick.items[..]);
+                list::group_of(items.unwrap_or_default(), *key)
+            }
+        }
+        .map(Id::Group);
+        let place = id
+            .as_ref()
+            .and_then(|id| state.rows.iter().position(|row| row.id == *id));
+        let is_last = std::mem::replace(&mut state.is_wanted_missing, true);
+        if place.is_some() || is_last {
+            state.wanted = None;
+            // Không thấy thì bỏ cả dòng đang chọn, để không bấm Đóng nhầm app khác.
+            state.selected = place.and(id);
+        }
+        Some((state.controls.list, place, is_last))
+    })
+    .flatten() else {
         return;
     };
-    let place = with_state(|state| {
-        let id = Id::Group(app);
-        let place = state.rows.iter().position(|row| row.id == id);
-        if place.is_some() {
-            state.selected = Some(id);
-        }
-        (state.controls.list, place)
-    });
-    match place {
-        Some((list, Some(row))) => {
-            rebuild(true);
-            send(list, LVM_ENSUREVISIBLE, row, 0);
-            actions::on_selection();
-        }
-        _ => set_note(Some("App này đã đóng.".to_owned())),
+    if place.is_none() && !is_last {
+        refresh();
+        return;
+    }
+    rebuild(true);
+    if let Some(row) = place {
+        send(list, LVM_ENSUREVISIBLE, row, 0);
+    }
+    actions::on_selection();
+    if place.is_none() {
+        set_note(Some("App này đã đóng.".to_owned()));
     }
 }
 

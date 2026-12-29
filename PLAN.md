@@ -196,6 +196,10 @@ tests/
 8. **Chạy, dừng, khởi động lại dịch vụ:** hỏi trước, kể tên các dịch vụ phụ thuộc sẽ dừng theo. Dịch vụ không nhận lệnh dừng thì khóa nút. Không đổi kiểu khởi động của dịch vụ. Cần quyền quản trị.
 9. **Ngắt kết nối, đăng xuất người dùng:** `WTSDisconnectSession`, `WTSLogoffSession`. Đăng xuất phải hỏi và báo file chưa lưu sẽ mất.
 
+**QCfile** (từ 1.2.0, `src/read/qcfile.rs`): phần chạy nền `qcfile.exe --canh` được chừa lại khi đóng cả nhóm. QCfile đang làm dở việc với file thì báo là nó làm nốt rồi tự thoát, không mời buộc đóng. Chỉ hỏi QCfile lúc người dùng bấm đóng, không hỏi theo nhịp đọc.
+
+**Tên dùng chung với QCfile, không được đổi:** lớp cửa sổ `QCfileWindow`, `QCfileCanh`, `QCTaskManagerMain`; thuộc tính cửa sổ `QCfileDangLam`; tin `WM_APP + 4` (WPARAM là PID, LPARAM là giờ tạo, cả hai bằng 0 thì chỉ đưa cửa sổ lên); lệnh `QCTaskManager.exe --xem <pid> <giờ tạo>`; `InstallLocation` trong khóa gỡ cài đặt. Tin này đi qua được cả khi app có quyền quản trị, nên chỉ được chọn dòng.
+
 Lệnh chỉ mở thứ khác, không thay đổi gì: mở thư mục chứa file, xem thuộc tính, chép dòng.
 
 WinRust tắt thẳng một tiến trình khi bấm "End task" và chỉ hỏi khi có nhiều tiến trình. App này cố ý làm nhẹ tay hơn [ĐX].
