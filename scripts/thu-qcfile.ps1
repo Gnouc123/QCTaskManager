@@ -193,9 +193,10 @@ function Test-Qcfile($Build) {
     $hasFlag = [Qc]::GetProp($main, "QCfileDangLam") -ne $none
     Click-Close
     if ($hasFlag) {
-        $text = Read-Dialog (Wait-Dialog 5)
-        Assert "$name`: tự báo đang làm dở" ($text -like "*Làm xong rồi đóng*") $text
+        # Đọc chữ trong hộp thoại có khi mất vài giây, đủ để chép xong. Chữ đã thử ở mục có cờ phía trên.
+        $isAsked = (Wait-Dialog 5) -ne $none
         Answer 100
+        Assert "$name`: tự báo đang làm dở" $isAsked "có hỏi: $isAsked"
     }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     # Chép lâu thì Windows hiện hộp tiến độ riêng; app vẫn phải báo đúng.
