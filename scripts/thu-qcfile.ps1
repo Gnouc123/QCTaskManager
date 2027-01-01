@@ -122,8 +122,17 @@ function Read-Dialog($Dialog) {
 
 # ----- QCfile -----
 function Get-Qcfile($Tag) {
-    $from = if ($Tag) { "https://github.com/Gnouc123/QCfile/releases/download/$Tag" } else { "https://github.com/Gnouc123/QCfile/releases/latest/download" }
-    $folder = Join-Path $root "ban-$(if ($Tag) { $Tag } else { 'moi-nhat' })"
+    $label = if ($Tag) { $Tag } else { "moi-nhat" }
+    if (-not $Tag) {
+        # Lúc QCfile đang phát hành, bản mới nhất chưa có file: lấy bản gần nhất đã có.
+        $headers = @{ "User-Agent" = "thu-qcfile" }
+        if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+        $releases = Invoke-RestMethod "https://api.github.com/repos/Gnouc123/QCfile/releases" -Headers $headers
+        $Tag = ($releases | Where-Object { -not $_.prerelease -and $_.assets.name -contains "qcfile.exe" -and $_.assets.name -contains "SHA256SUMS.txt" } | Select-Object -First 1).tag_name
+        if (-not $Tag) { throw "Không thấy bản QCfile nào để thử" }
+    }
+    $from = "https://github.com/Gnouc123/QCfile/releases/download/$Tag"
+    $folder = Join-Path $root "ban-$label"
     New-Item $folder -ItemType Directory | Out-Null
     foreach ($name in "qcfile.exe", "SHA256SUMS.txt") { Save-File "$from/$name" (Join-Path $folder $name) }
     $file = Join-Path $folder "qcfile.exe"
@@ -184,23 +193,30 @@ function Test-Qcfile($Build) {
     Write-Host "Bấm X của QCfile lúc đang chép: mã thoát $expected"
     Get-ChildItem $target -Force | Remove-Item
 
-    # Chép file lớn rồi đóng giữa chừng.
-    Open-Qcfile $Build.File $target
-    Select-App "qcfile"
-    Set-Clipboard -LiteralPath $big
-    $null = [Qc]::PostMessage($main, 0x111, [IntPtr]119, $none)
-    Assert "$name`: bắt đầu chép" (Wait-For 10 { @(Get-ChildItem $target -Force).Count -gt 0 }) "$(Get-ChildItem $target -Force)"
-    $hasFlag = [Qc]::GetProp($main, "QCfileDangLam") -ne $none
-    Click-Close
-    if ($hasFlag) {
-        # Đọc chữ trong hộp thoại có khi mất vài giây, đủ để chép xong. Chữ đã thử ở mục có cờ phía trên.
-        $isAsked = (Wait-Dialog 5) -ne $none
-        Answer 100
-        Assert "$name`: tự báo đang làm dở" $isAsked "có hỏi: $isAsked"
+    # Chép file lớn rồi đóng giữa chừng. Ổ đĩa của máy ảo có lúc nghẽn tới mười giây, làm việc chép xong
+    # trước khi lệnh đóng tới nơi. Khi đó QCfile đóng lúc rảnh (file đủ, mã thoát 0), chưa thử được gì: làm lại.
+    foreach ($try in 1..3) {
+        Open-Qcfile $Build.File $target
+        Select-App "qcfile"
+        Set-Clipboard -LiteralPath $big
+        $null = [Qc]::PostMessage($main, 0x111, [IntPtr]119, $none)
+        Assert "$name`: bắt đầu chép" (Wait-For 10 { @(Get-ChildItem $target -Force).Count -gt 0 }) "$(Get-ChildItem $target -Force)"
+        $hasFlag = [Qc]::GetProp($main, "QCfileDangLam") -ne $none
+        Click-Close
+        if ($hasFlag) {
+            # Đọc chữ trong hộp thoại có khi mất vài giây, đủ để chép xong. Chữ đã thử ở mục có cờ phía trên.
+            $isAsked = (Wait-Dialog 5) -ne $none
+            Answer 100
+            Assert "$name`: tự báo đang làm dở" $isAsked "có hỏi: $isAsked"
+        }
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        # Chép lâu thì Windows hiện hộp tiến độ riêng; app vẫn phải báo đúng.
+        $null = Wait-For 15 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
+        $isTooLate = (Status) -like "Đã đóng*" -and $qcfile.WaitForExit(1000) -and $qcfile.ExitCode -eq 0 -and (Get-Item (Join-Path $target "lon.bin") -Force).Length -eq (Get-Item $big).Length
+        if (-not $isTooLate -or $try -eq 3) { break }
+        Write-Host "Chép xong trước khi kịp đóng, làm lại lần $($try + 1)"
+        Get-ChildItem $target -Force | Remove-Item
     }
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    # Chép lâu thì Windows hiện hộp tiến độ riêng; app vẫn phải báo đúng.
-    $null = Wait-For 15 { (Status) -like "QCfile đang làm nốt*" -or (Status) -like "Đã đóng*" -or (Dialog) -ne $none }
     $isBusy = -not $qcfile.HasExited
     Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog)), cửa sổ: $([Qc]::Describe($qcfile.Id))"
     Click-Close

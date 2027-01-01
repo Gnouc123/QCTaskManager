@@ -7,6 +7,7 @@ pub mod path;
 pub mod performance;
 pub mod process;
 pub mod qcfile;
+pub mod qcsearch;
 pub mod service;
 pub mod session;
 pub mod startup;

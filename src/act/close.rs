@@ -11,8 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::guard::{Checked, Refusal, Target, open_all};
-use crate::read::qcfile;
 use crate::read::window::{self, Window};
+use crate::read::{qcfile, qcsearch};
 
 /// Thời gian cho app tự đóng.
 const WAIT: Duration = Duration::from_secs(5);
@@ -40,12 +40,15 @@ pub enum Outcome {
     Failed,
 }
 
-/// Bỏ phần chạy nền của QCfile khỏi nhóm có tiến trình khác. Phần này không có cửa sổ và không tự
-/// thoát; chỉ đóng nó khi người dùng chọn riêng nó.
-pub fn without_watchers(targets: &[Target]) -> Vec<Target> {
+/// Bỏ phần chạy nền của QCfile và hai chương trình làm giao diện của QCsearch khỏi nhóm có tiến trình
+/// khác. Chỉ đóng chúng khi người dùng chọn riêng chúng.
+pub fn without_kept(targets: &[Target]) -> Vec<Target> {
     let watchers = qcfile::watchers();
     let mut kept = targets.to_vec();
-    kept.retain(|target| !watchers.contains(&target.key.pid));
+    kept.retain(|target| {
+        !watchers.contains(&target.key.pid)
+            && qcsearch::which(target.key.pid, &target.name, target.path.as_deref()).is_none()
+    });
     if kept.is_empty() {
         return targets.to_vec();
     }
@@ -55,7 +58,7 @@ pub fn without_watchers(targets: &[Target]) -> Vec<Target> {
 /// Mở và kiểm tra cả nhóm, rồi chỉ giữ những tiến trình cần đóng.
 fn open_wanted(targets: &[Target], access: PROCESS_ACCESS_RIGHTS) -> Result<Vec<Checked>, Refusal> {
     let mut processes = open_all(targets, access)?;
-    let wanted = without_watchers(targets);
+    let wanted = without_kept(targets);
     processes.retain(|process| wanted.iter().any(|target| target.key.pid == process.pid));
     // Cửa sổ QCfile vừa tự đóng, chỉ còn phần chạy nền: không được đóng lây sang nó.
     match processes.is_empty() {

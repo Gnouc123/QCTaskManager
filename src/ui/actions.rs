@@ -21,12 +21,14 @@ use super::processes::{self, Selection};
 use super::{Controls, WM_ACTION, boost, dialogs, process_details, services, startup, users};
 use crate::act::close::{self, Outcome};
 use crate::act::tune::{self, Failure, PRIORITIES};
-use crate::act::{Refusal, Target, check, explorer, run};
+use crate::act::{Refusal, Target, bar, check, explorer, run};
+use crate::model::rules;
+use crate::read::qcsearch::{self, Program};
 use crate::read::worker::View;
 use crate::read::{qcfile, window};
 use crate::replace::{self, Action};
 use crate::tweak;
-use crate::win::{self, elevation};
+use crate::win::{self, elevation, file_info};
 
 const ID_CLOSE: usize = 1;
 const ID_FORCE: usize = 2;
@@ -37,6 +39,8 @@ const ID_COPY: usize = 6;
 const ID_TREE: usize = 7;
 const ID_CPUS: usize = 8;
 const ID_PRIORITY: usize = 20;
+
+pub const RESTART_BAR: PCWSTR = w!("Khởi động lại &thanh QCsearch...");
 
 /// Trạng thái của nút ở góc phải dưới.
 pub struct Button {
@@ -126,11 +130,13 @@ pub enum Why {
     NoWindow,
 }
 
-/// Những gì đã biết về QCfile trước khi hỏi buộc đóng.
-pub struct Qcfile {
-    /// Đang làm dở việc với file.
+/// Những gì đã biết về QCfile và QCsearch trước khi hỏi buộc đóng.
+pub struct Found {
+    /// Đã bỏ thanh tác vụ hoặc phần canh của QCsearch ra khỏi nhóm.
+    is_shell_kept: bool,
+    /// QCfile đang làm dở việc với file.
     is_working: bool,
-    /// Người dùng chọn riêng phần chạy nền.
+    /// Người dùng chọn riêng phần chạy nền của QCfile.
     is_watcher: bool,
 }
 
@@ -139,10 +145,12 @@ pub enum Done {
     /// QCfile đang làm dở việc với file, phải hỏi trước khi đóng.
     Working(Selection),
     /// Đã xem xong, giờ hỏi trước khi buộc đóng.
-    Confirm(Selection, Why, Qcfile),
+    Confirm(Selection, Why, Found),
     Ask(Selection, Result<Outcome, Refusal>),
     Force(Selection, Result<Outcome, Refusal>),
     Explorer(Result<(), explorer::Failure>),
+    /// Khởi động lại thanh tác vụ của QCsearch.
+    Bar(Result<(), bar::Failure>),
     Run(Result<(), run::Failure>),
     /// Đổi app khởi động, dịch vụ hoặc phiên người dùng: câu báo xong hoặc câu báo lỗi.
     Change(Result<String, String>),
@@ -311,6 +319,10 @@ pub fn close_selected(controls: Controls) {
         }
         Ok(()) => {}
     }
+    // Thanh tác vụ không có cửa sổ kiểu app để bấm X; phải nói hậu quả và hỏi trước.
+    if lost_shell(&close::without_kept(&selection.targets)).is_some() {
+        return force(controls, selection, Why::Chosen);
+    }
     set_busy(controls, true);
     processes::set_note(Some(format!("Đang đợi {} đóng...", selection.name)));
     spawn(controls.window, move || {
@@ -361,10 +373,12 @@ fn force(controls: Controls, selection: Selection, why: Why) {
     set_busy(controls, true);
     spawn(controls.window, move || {
         // Bỏ trước khi hỏi, để hộp thoại kể đúng số tiến trình sẽ đóng.
-        let targets = close::without_watchers(&selection.targets);
+        let targets = close::without_kept(&selection.targets);
         let watchers = qcfile::watchers();
         let pids = || targets.iter().map(|target| target.key.pid);
-        let found = Qcfile {
+        let found = Found {
+            is_shell_kept: lost_shell(&targets).is_none()
+                && lost_shell(&selection.targets).is_some(),
             is_working: pids().any(qcfile::is_working),
             is_watcher: pids().all(|pid| watchers.contains(&pid)),
         };
@@ -379,13 +393,37 @@ fn force(controls: Controls, selection: Selection, why: Why) {
     });
 }
 
-fn force_text(targets: &[Target], why: Why, found: &Qcfile) -> String {
+/// Đóng các tiến trình này thì mất phần nào của giao diện QCsearch; phần canh nặng hơn thanh.
+fn lost_shell(targets: &[Target]) -> Option<Program> {
+    let mut lost = None;
+    for target in targets {
+        match qcsearch::which(target.key.pid, &target.name, target.path.as_deref()) {
+            Some(Program::Shell) => return Some(Program::Shell),
+            Some(Program::Bar) => lost = Some(Program::Bar),
+            None => {}
+        }
+    }
+    lost
+}
+
+fn force_text(targets: &[Target], why: Why, found: &Found) -> String {
     if found.is_watcher {
         return "Đây là phần chạy nền của QCfile, chuyển cửa sổ Explorer sang QCfile. Đóng nó thì có \
                 app sẽ lại mở Explorer tới khi bạn đăng nhập lại. Muốn tắt hẳn, dùng file \
                 Tra ve Explorer.cmd."
             .to_owned();
     }
+    let lost = match lost_shell(targets) {
+        Some(Program::Shell) => {
+            "Đây là phần canh giao diện của QCsearch. Đóng nó thì có thể mất cả giao diện: thanh tác vụ \
+             tắt mà không tự mở lại. "
+        }
+        Some(Program::Bar) => {
+            "Đây là thanh tác vụ của QCsearch. Đóng nó thì mất thanh tác vụ, tới khi QCsearch mở lại. "
+        }
+        None if found.is_shell_kept => "Thanh tác vụ và phần canh của QCsearch được giữ lại. ",
+        None => "",
+    };
     let working = match found.is_working {
         true => {
             "QCfile đang làm dở việc với file. Buộc đóng bây giờ thì mục đang chép có thể thiếu \
@@ -403,11 +441,11 @@ fn force_text(targets: &[Target], why: Why, found: &Qcfile) -> String {
         1 => String::new(),
         count => format!(" {count} tiến trình sẽ bị đóng cùng lúc."),
     };
-    format!("{working}{why}File chưa lưu sẽ mất.{count}")
+    format!("{lost}{working}{why}File chưa lưu sẽ mất.{count}")
 }
 
 /// Hỏi rồi buộc đóng.
-fn confirm_force(controls: Controls, selection: Selection, why: Why, found: Qcfile) {
+fn confirm_force(controls: Controls, selection: Selection, why: Why, found: Found) {
     let text = force_text(&selection.targets, why, &found);
     let heading = format!("Buộc đóng {}?", selection.name);
     if !dialogs::ask(controls.window, &heading, &text, "Buộc đóng", "Hủy", true) || IS_BUSY.get()
@@ -422,9 +460,13 @@ fn confirm_force(controls: Controls, selection: Selection, why: Why, found: Qcfi
     });
 }
 
+/// Khởi động lại Explorer, hoặc thanh QCsearch khi nó đang làm giao diện.
 pub fn restart_explorer(controls: Controls) {
     if IS_BUSY.get() {
         return;
+    }
+    if qcsearch::is_shell() {
+        return restart_bar(controls);
     }
     if elevation::is_elevated().unwrap_or(true) {
         return dialogs::error(controls.window, explorer_error(explorer::Failure::Elevated));
@@ -444,6 +486,60 @@ pub fn restart_explorer(controls: Controls) {
     set_busy(controls, true);
     processes::set_note(Some("Đang khởi động lại Explorer...".to_owned()));
     spawn(controls.window, || Done::Explorer(explorer::restart()));
+}
+
+/// Đang khóa lệnh khởi động lại thanh QCsearch.
+pub fn is_bar_resting() -> bool {
+    IS_BUSY.get() || bar::wait_left().is_some()
+}
+
+fn restart_bar(controls: Controls) {
+    if let Some(left) = bar::wait_left() {
+        processes::set_note(Some(format!(
+            "Vừa khởi động lại thanh QCsearch. Chờ {left} giây nữa mới làm lại được."
+        )));
+        return;
+    }
+    if elevation::is_elevated().unwrap_or(true) {
+        return dialogs::error(controls.window, &bar_error(bar::Failure::Elevated));
+    }
+    let is_agreed = dialogs::ask(
+        controls.window,
+        "Khởi động lại thanh QCsearch?",
+        "Thanh tác vụ sẽ mất vài giây rồi hiện lại. Các app đang mở không bị đóng.",
+        "Khởi động lại",
+        "Hủy",
+        true,
+    );
+    if !is_agreed || IS_BUSY.get() {
+        return;
+    }
+    set_busy(controls, true);
+    processes::set_note(Some("Đang khởi động lại thanh QCsearch...".to_owned()));
+    spawn(controls.window, || Done::Bar(bar::restart()));
+}
+
+fn bar_error(failure: bar::Failure) -> String {
+    match failure {
+        bar::Failure::Elevated => {
+            "Không khởi động lại thanh QCsearch khi QCTaskManager đang có quyền quản trị, vì thanh mở \
+             lên cũng có thể có quyền đó. Hãy đóng QCTaskManager rồi mở lại như bình thường."
+                .to_owned()
+        }
+        bar::Failure::NotClosed => {
+            "Thanh QCsearch chưa chịu tắt. QCTaskManager không đóng ngang nó.".to_owned()
+        }
+        bar::Failure::NoShell => {
+            "QCsearch không còn làm giao diện nữa nên QCTaskManager không mở lại thanh. Nếu chưa thấy \
+             thanh tác vụ nào, chọn Tệp > Chạy tác vụ mới, gõ explorer rồi bấm Chạy."
+                .to_owned()
+        }
+        bar::Failure::NotBack => format!(
+            "Thanh QCsearch chưa trở lại. Chọn Tệp > Chạy tác vụ mới, gõ dòng sau rồi bấm Chạy:\n\n\
+             \"{}\" --thay",
+            Program::Bar.path().unwrap_or_default()
+        ),
+    }
 }
 
 fn explorer_error(failure: explorer::Failure) -> &'static str {
@@ -516,6 +612,19 @@ pub fn on_done(controls: Controls) {
                     Err(failure) => {
                         processes::set_note(None);
                         dialogs::error(controls.window, explorer_error(failure));
+                    }
+                }
+                processes::refresh();
+            }
+            Done::Bar(result) => {
+                set_busy(controls, false);
+                match result {
+                    Ok(()) => {
+                        processes::set_note(Some("Đã khởi động lại thanh QCsearch.".to_owned()));
+                    }
+                    Err(failure) => {
+                        processes::set_note(None);
+                        dialogs::error(controls.window, &bar_error(failure));
                     }
                 }
                 processes::refresh();
@@ -648,6 +757,9 @@ pub fn context_menu(controls: Controls, place: Option<POINT>) {
         } else {
             add(allow(can_close), ID_CLOSE, w!("&Đóng app\tDelete"));
             add(allow(can_close), ID_FORCE, w!("&Buộc đóng..."));
+            if lost_shell(&selection.targets).is_some() && qcsearch::is_shell() {
+                add(allow(!is_bar_resting()), ID_RESTART, RESTART_BAR);
+            }
         }
         if is_details {
             add(allow(can_close), ID_TREE, w!("Kết thúc &cả cây..."));
@@ -769,14 +881,32 @@ fn names(targets: &[Target]) -> String {
     names.join(", ")
 }
 
+/// Mở thư mục chứa file. Không có Explorer thì nhờ QCfile chọn sẵn file.
 pub fn open_folder(controls: Controls, path: Option<Arc<str>>) {
     let (Some(path), Some(windows)) = (path, win::windows_folder()) else {
         return;
     };
+    if !qcsearch::has_explorer() {
+        return spawn(controls.window, move || Done::Run(show_file(&path)));
+    }
     spawn(controls.window, move || {
+        // Giữ explorer.exe: lúc Explorer làm giao diện, đây là cách Windows mở thư mục và chọn sẵn file.
         let explorer = format!(r"{windows}\explorer.exe");
         Done::Run(run::open(&explorer, &format!("/select,\"{path}\""), false))
     });
+}
+
+fn show_file(path: &str) -> Result<(), run::Failure> {
+    let qcfile =
+        qcfile::installed().filter(|exe| file_info::version(exe).is_some_and(rules::can_choose));
+    match (qcfile, rules::folder_of(path)) {
+        (Some(exe), _) => run::open(&exe, &format!("--chon \"{path}\""), false),
+        // Windows tự chọn app mở thư mục: QCfile nếu nó đã nhận việc này.
+        (None, Some(folder)) => run::open(folder, "", false),
+        (None, None) => Err(run::Failure::Other(
+            "Không tìm thấy thư mục của file này.".to_owned(),
+        )),
+    }
 }
 
 pub fn properties(controls: Controls, path: Option<Arc<str>>) {
@@ -833,7 +963,8 @@ mod tests {
             path: None,
         };
         let targets = [target(1), target(2)];
-        let found = |is_working, is_watcher| Qcfile {
+        let found = |is_working, is_watcher| Found {
+            is_shell_kept: false,
             is_working,
             is_watcher,
         };
@@ -860,5 +991,43 @@ mod tests {
             text.starts_with("Đây là phần chạy nền của QCfile"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn hoi_truoc_khi_dong_giao_dien_qcsearch() {
+        let program = |program: Program| Target {
+            key: Key { pid: 1, created: 1 },
+            name: "".into(),
+            path: program.path().map(Into::into),
+        };
+        let other = Target {
+            path: Some(r"D:\khac\qcbar.exe".into()),
+            ..program(Program::Bar)
+        };
+        let [bar, shell] = [Program::Bar, Program::Shell].map(program);
+        let found = |is_shell_kept| Found {
+            is_shell_kept,
+            is_working: false,
+            is_watcher: false,
+        };
+        let text = |targets: &[Target]| force_text(targets, Why::Chosen, &found(false));
+        assert!(text(std::slice::from_ref(&bar)).contains("mất thanh tác vụ"));
+        assert!(text(&[bar.clone(), shell.clone()]).contains("mất cả giao diện"));
+        assert_eq!(text(std::slice::from_ref(&other)), "File chưa lưu sẽ mất.");
+        // Đóng cả nhóm thì chừa hai chương trình này, chọn riêng thì không.
+        let kept = close::without_kept(&[bar.clone(), other.clone(), shell]);
+        assert!(kept.len() == 1 && kept[0].path == other.path);
+        assert_eq!(close::without_kept(&[bar]).len(), 1);
+        let text = force_text(&kept, Why::Chosen, &found(true));
+        assert!(text.contains("được giữ lại"), "{text}");
+    }
+
+    /// `scripts/thu-khong-explorer.ps1` gọi bài này trên máy ảo đã tắt Explorer.
+    #[test]
+    #[ignore = "cần máy ảo đã tắt Explorer"]
+    fn mo_vi_tri_that() {
+        assert!(!qcsearch::has_explorer());
+        println!("QCfile: {:?}", qcfile::installed());
+        assert_eq!(show_file(&std::env::var("QCTM_FILE").unwrap()), Ok(()));
     }
 }

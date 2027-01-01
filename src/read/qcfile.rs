@@ -1,13 +1,22 @@
 //! Nhận ra QCfile, app quản lý file của cùng tác giả, để đóng nó cho đúng. Chỉ đọc, và chỉ gọi khi
-//! người dùng bấm đóng, không gọi theo nhịp đọc.
+//! người dùng bấm, không gọi theo nhịp đọc.
 //!
 //! Tên lớp cửa sổ và tên thuộc tính dưới đây do QCfile đặt; hai app phải dùng đúng một tên.
 
+use std::path::Path;
+
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetPropW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible,
 };
 use windows::core::{PCWSTR, w};
+
+use super::path;
+use crate::model::rules;
+use crate::model::tweak::Value;
+use crate::win::link::known_folder;
+use crate::win::registry::{self, Hive};
 
 /// Cửa sổ ẩn của `qcfile.exe --canh`, phần chạy nền chuyển cửa sổ Explorer sang QCfile.
 pub const WATCHER: PCWSTR = w!("QCfileCanh");
@@ -44,6 +53,35 @@ pub fn is_working(pid: u32) -> bool {
 pub fn is_progress(window: isize, pid: u32) -> bool {
     find(None, PROGRESS).any(|progress| progress.0 as isize == window)
         && find(None, MAIN).any(|main| pid_of(main) == pid)
+}
+
+/// Tìm `qcfile.exe` theo `cai-dat/GOI-TU-APP-KHAC.md` của QCfile: lệnh mở thư mục trong registry, rồi
+/// Program Files. Không có thì xem mục tự chạy và bản đang mở.
+pub fn installed() -> Option<String> {
+    let written = |key: &str, name: &str| match registry::lookup(Hive::CurrentUser, key, name) {
+        Ok(Some(Value::Text(line))) => Some(rules::split_command(&line, |_| false)?.0),
+        _ => None,
+    };
+    let usual = || Some(known_folder(&FOLDERID_ProgramFiles)? + r"\QCfile\qcfile.exe");
+    let open = || {
+        [(None, MAIN), (Some(HWND_MESSAGE), WATCHER)]
+            .into_iter()
+            .flat_map(|(parent, class)| find(parent, class))
+            .find_map(|window| path::from_process(pid_of(window)))
+    };
+    let is_right = |path: &String| {
+        // App khác cũng có thể ghi vào mục mở thư mục.
+        rules::file_name(path).eq_ignore_ascii_case("qcfile.exe")
+            && Path::new(path).is_absolute()
+            && Path::new(path).is_file()
+    };
+    written(r"Software\Classes\Directory\shell\open\command", "")
+        .filter(is_right)
+        .or_else(|| usual().filter(is_right))
+        .or_else(|| {
+            written(r"Software\Microsoft\Windows\CurrentVersion\Run", "QCfile").filter(is_right)
+        })
+        .or_else(|| open().filter(is_right))
 }
 
 fn find(parent: Option<HWND>, class: PCWSTR) -> impl Iterator<Item = HWND> {

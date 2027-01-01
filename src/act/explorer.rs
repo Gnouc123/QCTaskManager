@@ -40,6 +40,8 @@ pub fn restart() -> Result<(), Failure> {
 
 fn restart_any() -> Result<(), Failure> {
     let folder = win::windows_folder().ok_or(Failure::NotBack)?;
+    // Giữ explorer.exe: lệnh này chỉ để đóng và mở lại chính Explorer. Khi QCsearch làm giao diện thì
+    // `act::bar` làm thay.
     let explorer = Path::new(&folder).join("explorer.exe");
     let explorer = explorer.to_string_lossy();
     // Không có Explorer nào giữ thanh tác vụ thì chỉ cần mở.
