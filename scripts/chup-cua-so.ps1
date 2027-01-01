@@ -12,6 +12,12 @@ public static class Native {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
 }
 "@
+# Chỉ đổi dòng đang chọn thì app không biết, nên phải gửi kèm LBN_SELCHANGE như khi người dùng bấm.
+function Show-Tab($Index) {
+    $nav = [Native]::GetDlgItem($app.MainWindowHandle, 104)
+    $null = [Native]::SendMessage($nav, 0x186, [IntPtr]$Index, [IntPtr]::Zero) # LB_SETCURSEL
+    $null = [Native]::SendMessage($app.MainWindowHandle, 0x111, [IntPtr]0x10068, $nav)
+}
 New-Item $Out -ItemType Directory -Force | Out-Null
 $app = Start-Process (Resolve-Path $Exe).Path -PassThru
 try {
@@ -23,7 +29,7 @@ try {
     if ($tab -eq 8) {
         $null = [Native]::SendMessage($app.MainWindowHandle, 0x111, [IntPtr]111, [IntPtr]::Zero) # Nút Ít chi tiết hơn
     } else {
-        $null = [Native]::SendMessage([Native]::GetDlgItem($app.MainWindowHandle, 104), 0x1330, [IntPtr]$tab, [IntPtr]::Zero) # TCM_SETCURFOCUS
+        Show-Tab $tab
     }
     Start-Sleep -Seconds $(if ($tab -lt 2) { 5 } else { 2 })
     $r = New-Object Native+Rect
@@ -37,7 +43,7 @@ try {
     }
     # Lần mở sau phải bắt đầu ở chế độ đầy đủ, tab Tiến trình.
     $null = [Native]::SendMessage($app.MainWindowHandle, 0x111, [IntPtr]111, [IntPtr]::Zero)
-    $null = [Native]::SendMessage([Native]::GetDlgItem($app.MainWindowHandle, 104), 0x1330, [IntPtr]::Zero, [IntPtr]::Zero)
+    Show-Tab 0
     if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(5000)) { throw "App không đóng khi bấm X" }
     if ($app.ExitCode -ne 0) { throw "Mã thoát $($app.ExitCode)" }
 } finally {

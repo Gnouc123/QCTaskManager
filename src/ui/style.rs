@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
@@ -434,6 +434,32 @@ impl Canvas<'_> {
             );
             SelectObject(self.dc(), old);
         }
+    }
+}
+
+/// Tô thẳng lên `dc`, không qua ảnh đệm.
+///
+/// # Safety
+/// `dc` phải còn dùng được trong lúc gọi.
+pub unsafe fn fill(dc: HDC, area: RECT, color: u32) {
+    // SAFETY: theo điều kiện của hàm; DC_BRUSH là cọ có sẵn của Windows.
+    unsafe {
+        SetDCBrushColor(dc, gdi(color));
+        FillRect(dc, &area, HBRUSH(GetStockObject(DC_BRUSH).0));
+    }
+}
+
+/// Trả lời `WM_CTLCOLOR...`: màu chữ và nền của một control.
+///
+/// # Safety
+/// `dc` phải đi kèm thông điệp đang xử lý.
+pub unsafe fn answer(dc: HDC, ink: u32, back: u32) -> LRESULT {
+    // SAFETY: theo điều kiện của hàm; DC_BRUSH là cọ có sẵn của Windows.
+    unsafe {
+        SetTextColor(dc, gdi(ink));
+        SetBkColor(dc, gdi(back));
+        SetDCBrushColor(dc, gdi(back));
+        LRESULT(GetStockObject(DC_BRUSH).0 as isize)
     }
 }
 

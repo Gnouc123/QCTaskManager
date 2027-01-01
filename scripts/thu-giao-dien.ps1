@@ -104,7 +104,11 @@ try {
 
     # Đổi tab 100 lần: không sót bộ đếm, luồng hay đối tượng vẽ.
     $tab = [Ui]::GetDlgItem($window, 104)
-    function Show-Tab($Index) { $null = [Ui]::SendMessage($tab, 0x1330, [IntPtr]$Index, $none) } # TCM_SETCURFOCUS
+    # Chỉ đổi dòng đang chọn thì app không biết, nên phải gửi kèm LBN_SELCHANGE như khi người dùng bấm.
+    function Show-Tab($Index) {
+        $null = [Ui]::SendMessage($tab, 0x186, [IntPtr]$Index, $none) # LB_SETCURSEL
+        $null = [Ui]::SendMessage($window, 0x111, [IntPtr]0x10068, $tab)
+    }
     function Use-Tabs($Times) { foreach ($index in 1..$Times) { Show-Tab ($index % 8); Start-Sleep -Milliseconds 120 }; Show-Tab 0; Start-Sleep -Seconds 1 }
     # RAM lên xuống khoảng 1 MB theo từng nhịp đọc, nên mỗi lượt lấy số thấp nhất và xem nó có tăng qua các lượt.
     $rounds = @(foreach ($round in 0..3) {

@@ -82,7 +82,6 @@ pub enum Button {
 pub unsafe fn button(
     info: &NMCUSTOMDRAW,
     text: &str,
-    glyph: Option<u16>,
     kind: Button,
     under: u32,
     (colors, fonts, dpi): (&Colors, &Fonts, i32),
@@ -140,17 +139,7 @@ pub unsafe fn button(
                 Button::Primary => fonts.strong,
                 _ => fonts.normal,
             };
-            let mut words = area;
-            if let Some(code) = glyph {
-                let mut place = area;
-                if !text.is_empty() {
-                    place.left += scale(10, dpi);
-                    place.right = place.left + scale(16, dpi);
-                    words.left = place.right;
-                }
-                canvas.glyph(code, place, fonts.symbol, ink);
-            }
-            canvas.label(text, words, font, ink, has_line);
+            canvas.label(text, area, font, ink, has_line);
         });
     }
 }

@@ -9,7 +9,7 @@ Các mục A nhắc trong file là phần dành cho chủ dự án, chỉ mục 
 |---|---|
 | Tên app | QCTaskManager |
 | Yêu cầu số 1 | Nhẹ và nhanh hơn Task Manager |
-| Thay Task Manager | Thay hẳn, giao diện tương tự, xóa `taskmgr.exe` gốc |
+| Thay Task Manager | Thay hẳn, cùng thứ tự tab và cách dùng, tab nằm ở cột trái (đổi ngày 29/12/2026), xóa `taskmgr.exe` gốc |
 | Tab Lịch sử ứng dụng | Bỏ |
 | Tab Tăng tốc | Có, gồm: nguồn hiệu năng cao, giảm hiệu ứng hình ảnh, tắt ghi hình game, tạm dừng Windows Update, tắt bảo vệ nhân Windows |
 | Nơi build | GitHub, repo public |
@@ -99,7 +99,7 @@ Mục tiêu là đích phấn đấu, chưa có số đo nào chứng minh. Cộ
 
 ## B4. Công nghệ và cấu trúc
 
-- Rust edition 2024, crate `windows` 0.101 (cùng bản với app trước), Win32 thuần với control có sẵn (ListView ảo, Tab), phần tô màu và biểu đồ vẽ bằng GDI. Không Tauri, không egui, không vẽ bằng GPU.
+- Rust edition 2024, crate `windows` 0.101 (cùng bản với app trước), Win32 thuần với control có sẵn (ListView ảo, ListBox), phần tô màu và biểu đồ vẽ bằng GDI. Không Tauri, không egui, không vẽ bằng GPU.
 - Một file exe, chạy được ngay không cần cài. Chỉ khi bật thay Task Manager thì app mới tự chép vào Program Files (mục B8a). Cấu hình build, manifest và `.cargo/config.toml` chép từ app trước, **trừ** một chỗ: manifest để `asInvoker` thay cho `requireAdministrator` (lý do ở mục B7).
 - Không dùng crate `sysinfo` như WinRust: nó mở từng tiến trình để hỏi, và cột bộ nhớ của nó là working set gồm cả phần dùng chung, cộng nhiều tiến trình sẽ đếm trùng.
 
@@ -260,30 +260,29 @@ Chỉ dùng lời giải thích khi exe nằm trong thư mục Windows hoặc th
 ### Trình bày
 Mỗi kết luận là một khối: dấu (!) hoặc (i), câu nói chuyện gì, thủ phạm, nên làm gì, nút. Có nút **Xem tiến trình** để nhảy sang tab Tiến trình và chọn đúng dòng. Kết luận nặng nhất cũng hiện ở dòng cuối cửa sổ tại mọi tab.
 
-## B8c. Giao diện: giống Task Manager
+## B8c. Giao diện: dùng như Task Manager
 
 ```
-┌ QCTaskManager ─────────────────────────────────────────────────────────┐
-│ Tệp  Tùy chọn  Xem                                                     │
-│ [Tiến trình][Hiệu năng][Khởi động][Người dùng][Chi tiết][Dịch vụ]      │
-│ [Vì sao chậm][Tăng tốc]                                                │
-│                                       34%      77%      97%            │
-│ Tên                                   CPU      RAM      Ổ đĩa / Đọc ghi│
-│ Ứng dụng (3)                                                           │
-│ > Google Chrome (14)                 12,1%   2.104 MB    0,3 MB/giây   │
-│   Microsoft Word                      0,4%     612 MB    0 MB/giây     │
-│ Chạy nền (41)                                                          │
-│   Windows Defender                    9,8%     214 MB   42,0 MB/giây   │
-│ Tiến trình Windows (63)                                                │
-│                                                                        │
-│ (!) Ổ đĩa bận 97%, đọc ghi nhiều nhất: Windows Defender   [Xem]        │
-│ ^ Ít chi tiết hơn                                        [Đóng app]    │
-└────────────────────────────────────────────────────────────────────────┘
+┌ QCTaskManager ───────────────────────────────────────────────────────────┐
+│ Tệp  Tùy chọn  Xem                                [Tìm app (Ctrl+F)]     │
+│               ╭──────────────────────────────────────────────────────╮   │
+│ [Tiến trình]  │                             CPU ↓      RAM   Đọc/ghi │   │
+│  Hiệu năng    │ Tên                           34%      77%       97% │   │
+│  Khởi động    │ ──────────────────────────────────────────────────── │   │
+│  Người dùng   │ Ứng dụng (3)                                         │   │
+│  Chi tiết     │ > Trình duyệt (14)          12,1% 2.104 MB  0,3 MB/s │   │
+│  Dịch vụ      │   Soạn thảo                  0,4%   612 MB    0 MB/s │   │
+│  Vì sao chậm  │ Chạy nền (41)                                        │   │
+│  Tăng tốc     │   Antimalware Service        9,8%   214 MB   42 MB/s │   │
+│               ╰──────────────────────────────────────────────────────╯   │
+│ [Ít chi tiết hơn] (!) Ổ đĩa C: bận 97%. Đọc ghi...          [Đóng app]   │
+└──────────────────────────────────────────────────────────────────────────┘
 ```
 
 **Giữ như Task Manager:** thứ tự tab, ba nhóm, mũi tên mở nhóm, phần trăm tổng ở đầu cột, ô đậm nhạt theo mức dùng, bấm tiêu đề để sắp xếp, chuột phải ra menu, nút đóng ở góc phải dưới, chế độ "Ít chi tiết hơn", menu Luôn ở trên cùng, tab mở lần cuối được nhớ. Phím: Delete để đóng app, F5 làm mới, Ctrl+Tab đổi tab.
 
 **Khác có chủ ý:**
+- Tám tab nằm ở cột trái thay vì hàng ngang, và có nền tối theo cài đặt Windows (chủ dự án chọn ngày 29/12/2026). Màu và cách vẽ chung nằm ở `src/ui/style.rs`, từng phần ở `src/ui/parts.rs`.
 - Đóng app thì đóng nhẹ trước (mục B6), không tắt thẳng.
 - Cột tổng ghi % bận của ổ đĩa, từng dòng ghi MB đọc ghi, vì hai số này không cùng nghĩa (mục B5).
 - Có ô tìm nhanh trong tab Tiến trình và Chi tiết.

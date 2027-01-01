@@ -53,7 +53,11 @@ function Snapshot { "nguồn $(Scheme), hiệu ứng $([Boost]::Client())/$([Boo
 function Memories { "$(Has 'HKEY_LOCAL_MACHINE\SOFTWARE\QCTaskManager\HoanTac')/$(Has 'HKEY_CURRENT_USER\Software\QCTaskManager\HoanTac')" }
 function Run-Own($Arguments) { $process = Start-Process $path -ArgumentList $Arguments -PassThru -Wait; $process.ExitCode }
 function Item($Id) { [Boost]::GetDlgItem($window, $Id) }
-function Show-Tab($Index) { $null = [Boost]::SendMessage((Item 104), 0x1330, [IntPtr]$Index, $none) } # TCM_SETCURFOCUS
+# Chỉ đổi dòng đang chọn thì app không biết, nên phải gửi kèm LBN_SELCHANGE như khi người dùng bấm.
+function Show-Tab($Index) {
+    $null = [Boost]::SendMessage((Item 104), 0x186, [IntPtr]$Index, $none) # LB_SETCURSEL
+    $null = [Boost]::SendMessage($window, 0x111, [IntPtr]0x10068, (Item 104))
+}
 function Page($Id = 113) {
     $child = [Boost]::GetWindow((Item $Id), 5) # GW_CHILD
     $texts = while ($child -ne $none) {

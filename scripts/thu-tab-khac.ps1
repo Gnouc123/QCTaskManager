@@ -45,8 +45,12 @@ function Close-Own { $null = $app.CloseMainWindow(); if (-not $app.WaitForExit(1
 function Item($Id) { [Tabs]::GetDlgItem($window, $Id) }
 function Count($Id) { [int][Tabs]::SendMessage((Item $Id), 0x1004, $none, $none) } # LVM_GETITEMCOUNT
 function Command($Id) { $null = [Tabs]::SendMessage($window, 0x111, [IntPtr]$Id, $none) } # WM_COMMAND
-function Show-Tab($Index) { $null = [Tabs]::SendMessage((Item 104), 0x1330, [IntPtr]$Index, $none) } # TCM_SETCURFOCUS
-function Current-Tab { [int][Tabs]::SendMessage((Item 104), 0x130B, $none, $none) } # TCM_GETCURSEL
+# Chỉ đổi dòng đang chọn thì app không biết, nên phải gửi kèm LBN_SELCHANGE như khi người dùng bấm.
+function Show-Tab($Index) {
+    $null = [Tabs]::SendMessage((Item 104), 0x186, [IntPtr]$Index, $none) # LB_SETCURSEL
+    $null = [Tabs]::SendMessage($window, 0x111, [IntPtr]0x10068, (Item 104))
+}
+function Current-Tab { [int][Tabs]::SendMessage((Item 104), 0x188, $none, $none) } # LB_GETCURSEL
 function Find-Text($Text) { $null = [Tabs]::SendMessage((Item 102), 0xC, $none, $Text) } # WM_SETTEXT
 function Select-First($Id) { foreach ($key in 0x24, 0x28, 0x26) { $null = [Tabs]::SendMessage((Item $Id), 0x100, [IntPtr]$key, $none) } } # Home, xuống, lên
 function Button { "'$([Tabs]::Text((Item 105)))' $(if ([Tabs]::IsWindowEnabled((Item 105))) { 'bật' } else { 'tắt' })" }

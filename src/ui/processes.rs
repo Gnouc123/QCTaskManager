@@ -17,8 +17,8 @@ use super::list as rows;
 use super::parts::{self, Arrow};
 use super::style::{scale, set_dpi, theme};
 use super::{
-    Controls, actions, boost, performance, process_details, send, services, slow, startup, table,
-    users,
+    Controls, actions, boost, nav, performance, process_details, send, services, slow, startup,
+    table, users,
 };
 use crate::act::Target;
 use crate::model::Key;
@@ -83,8 +83,8 @@ struct State {
     /// Đã bỏ qua lần vẽ vì cửa sổ bị che.
     is_stale: bool,
     heads: [Head; COLUMNS],
-    /// Chữ đang hiện ở dòng trạng thái.
-    status: String,
+    /// Chữ đang hiện ở dòng trạng thái, và có phải một kết luận chẩn đoán không.
+    status: (String, bool),
     /// Số tiến trình và RAM của máy.
     summary: String,
     /// Kết luận nặng nhất của phần chẩn đoán, hiện thay `summary` ở các tab khác.
@@ -172,7 +172,7 @@ pub fn start(
         shown_from: 0,
         is_stale: false,
         heads: Default::default(),
-        status: String::new(),
+        status: Default::default(),
         summary: String::new(),
         finding: None,
         wanted: None,
@@ -271,17 +271,19 @@ pub fn apply_dpi(dpi: i32) {
     // Để dành chỗ đầu cho icon chung. Lấy icon này phải nạp Shell nên làm ở luồng nền.
     // SAFETY: bộ ảnh vừa được tạo.
     let _ = unsafe { ImageList_SetImageCount(icons, 1) };
+    let theme = theme();
     let others = [
-        controls.tab,
+        controls.nav,
         controls.search,
-        controls.status,
         controls.button,
         controls.mode,
     ];
-    let font = theme().fonts.normal;
-    for control in others.into_iter().chain(super::lists(controls)) {
-        send(control, WM_SETFONT, font.0 as usize, 1);
+    let others = others.into_iter().chain(controls.menus);
+    for control in others.chain(super::lists(controls)) {
+        send(control, WM_SETFONT, theme.fonts.normal.0 as usize, 1);
     }
+    send(controls.status, WM_SETFONT, theme.fonts.small.0 as usize, 1);
+    nav::apply_dpi(controls.nav, dpi);
     let mut spacer = rows::set_row_height(controls.list, dpi);
     let columns = with_state(|state| {
         state.dpi = dpi;
@@ -1061,21 +1063,29 @@ pub fn set_note(note: Option<String>) {
 }
 
 fn show_status() {
-    let Some(text) = with_state(|state| {
-        let line = state.note.as_ref().or_else(|| state.line_of_finding());
-        line.unwrap_or(&state.summary).clone()
+    let Some((text, is_finding)) = with_state(|state| {
+        match (&state.note, state.line_of_finding()) {
+            (Some(note), _) => (note.clone(), false),
+            // Ký hiệu cảnh báo được vẽ bên cạnh, thay cho "(!)".
+            (None, Some(finding)) => (finding.trim_start_matches("(!) ").to_owned(), true),
+            (None, None) => (state.summary.clone(), false),
+        }
     }) else {
         return;
     };
-    let status = with_state(|state| {
-        (state.status != text).then(|| {
-            state.status.clone_from(&text);
-            state.controls.status
+    let changed = with_state(|state| {
+        let new = (text, is_finding);
+        (state.status != new).then(|| {
+            let old = std::mem::replace(&mut state.status, new);
+            (state.controls, state.status.0.clone(), old.1 != is_finding)
         })
     });
-    if let Some(Some(status)) = status {
+    if let Some(Some((controls, text, is_moved))) = changed {
         // SAFETY: control còn sống; chuỗi sống tới hết câu lệnh.
-        let _ = unsafe { SetWindowTextW(status, &HSTRING::from(text)) };
+        let _ = unsafe { SetWindowTextW(controls.status, &HSTRING::from(text)) };
+        if is_moved {
+            super::layout(controls);
+        }
     }
 }
 

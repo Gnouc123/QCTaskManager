@@ -42,8 +42,12 @@ function Open-Own {
 function Close-Own { $null = $app.CloseMainWindow(); if (-not $app.WaitForExit(10000)) { throw "App không thoát" } }
 function Item($Id) { [Slow]::GetDlgItem($window, $Id) }
 function Command($Id) { $null = [Slow]::SendMessage($window, 0x111, [IntPtr]$Id, $none) } # WM_COMMAND
-function Show-Tab($Index) { $null = [Slow]::SendMessage((Item 104), 0x1330, [IntPtr]$Index, $none) } # TCM_SETCURFOCUS
-function Current-Tab { [int][Slow]::SendMessage((Item 104), 0x130B, $none, $none) } # TCM_GETCURSEL
+# Chỉ đổi dòng đang chọn thì app không biết, nên phải gửi kèm LBN_SELCHANGE như khi người dùng bấm.
+function Show-Tab($Index) {
+    $null = [Slow]::SendMessage((Item 104), 0x186, [IntPtr]$Index, $none) # LB_SETCURSEL
+    $null = [Slow]::SendMessage($window, 0x111, [IntPtr]0x10068, (Item 104))
+}
+function Current-Tab { [int][Slow]::SendMessage((Item 104), 0x188, $none, $none) } # LB_GETCURSEL
 function Status { [Slow]::Text((Item 103)) }
 # Chữ của các ô đang hiện trong tab Vì sao chậm.
 function Page {
@@ -69,7 +73,7 @@ try {
     Assert "Đọc được đủ số" ((Page) -notlike "*Không đọc được*") (Page)
     foreach ($tab in 5, 1, 0) {
         Show-Tab $tab; Start-Sleep -Seconds 4
-        Assert "Dòng cuối ở tab $tab có kết luận" ((Status) -like "(!)*") "'$(Status)'"
+        Assert "Dòng cuối ở tab $tab có kết luận" ((Status) -and (Status) -notmatch "^\d+ (tiến trình\.|dịch vụ,)") "'$(Status)'"
     }
     Show-Tab 5; Start-Sleep -Seconds 1; Command 103
     Assert "Bấm dòng cuối thì mở tab Vì sao chậm" ((Current-Tab) -eq 6) "tab $(Current-Tab)"
