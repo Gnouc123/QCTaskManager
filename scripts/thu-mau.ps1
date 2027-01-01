@@ -63,6 +63,17 @@ function Read-Colors($File, $Points) {
     $image.Dispose()
     $found -join " "
 }
+# Độ sáng từ 0 đến 255 ở giữa rãnh thanh cuộn và ở thực đơn đang mở.
+function Get-Light($Hex) { ([Convert]::ToInt32($Hex.Substring(0, 2), 16) + [Convert]::ToInt32($Hex.Substring(2, 2), 16) + [Convert]::ToInt32($Hex.Substring(4, 2), 16)) / 3 }
+function Read-Menu($File) {
+    $null = [Look]::SetForegroundWindow($window)
+    [Windows.Forms.SendKeys]::SendWait("%c"); Start-Sleep -Milliseconds 500
+    $main, $script:window = $window, [Look]::FindWindow("#32768", $null)
+    $found = Read-Colors $File @(@(6, 6), @(-6, -6))
+    $script:window = $main
+    [Windows.Forms.SendKeys]::SendWait("{ESC}"); Start-Sleep -Milliseconds 300
+    $found
+}
 # Nền, khung, viền khung, mục đang mở ở cột trái, nút Ít chi tiết hơn, nút Đóng app.
 $points = @(@(4, 300), @(-200, -60), @(134, 300), @(124, 55), @(20, -22), @(-20, -32))
 $app = $null
@@ -88,6 +99,11 @@ try {
     Set-Light 0
     $dark = Read-Colors "toi.png" $points
     Assert "Đổi sang nền tối lúc đang mở" ($dark -eq "1E2125 282C31 383D44 2B4562 282C31 383D44") $dark
+    $bar = @(-20, -70) # Cuối rãnh thanh cuộn của danh sách.
+    $found = Read-Colors "toi-cuon.png" @(, $bar)
+    Assert "Thanh cuộn tối" ((Get-Light $found) -lt 110) $found
+    $found = Read-Menu "toi-thuc-don.png"
+    Assert "Thực đơn tối" ((Get-Light $found) -lt 110) $found
     $nav = [Look]::GetDlgItem($window, 104)
     foreach ($tab in 1..7) {
         $null = [Look]::SendMessage($nav, 0x186, [IntPtr]$tab, $none)
@@ -108,6 +124,10 @@ try {
     $null = [Look]::SendMessage($nav, 0x186, $none, $none)
     $null = [Look]::SendMessage($window, 0x111, [IntPtr]0x10068, $nav)
     $null = [Look]::SetForegroundWindow($window)
+    $found = Read-Colors "sang-cuon.png" @(, $bar)
+    Assert "Đổi về nền sáng thì thanh cuộn sáng lại" ((Get-Light $found) -gt 180) $found
+    $found = Read-Menu "sang-thuc-don.png"
+    Assert "Đổi về nền sáng thì thực đơn sáng lại" ((Get-Light $found) -gt 180) $found
     foreach ($keys in "%t", "%c", "%x") {
         [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 500
         $isOpen = [Look]::IsWindowVisible([Look]::FindWindow("#32768", $null))
@@ -130,6 +150,19 @@ try {
     Assert "Tương phản cao dùng màu của Windows" ($found -eq "$wanted $wanted") "$found, Windows $wanted"
     $found = Read-Colors "sang-lai.png" $points
     Assert "Tắt tương phản cao thì trở lại nền sáng" ($found -eq $light) $found
+
+    # Mở app khi Windows đã ở nền tối sẵn.
+    $null = $app.CloseMainWindow(); $null = $app.WaitForExit(5000)
+    Set-ItemProperty $personalize -Name AppsUseLightTheme -Value 0 -Type DWord
+    $app = Start-Process (Resolve-Path $Exe).Path -PassThru
+    $null = $app.Handle
+    Start-Sleep -Seconds 4
+    $app.Refresh(); $window = $app.MainWindowHandle
+    $found = Read-Colors "toi-tu-dau.png" ($points + , $bar)
+    $own, $scroll = $found.Substring(0, 41), $found.Substring(42)
+    Assert "Mở lên đã tối" ($own -eq $dark -and (Get-Light $scroll) -lt 110) $found
+    $found = Read-Menu "toi-tu-dau-thuc-don.png"
+    Assert "Mở lên đã tối: thực đơn tối" ((Get-Light $found) -lt 110) $found
 } finally {
     if ($app -and -not $app.HasExited) { $null = $app.CloseMainWindow(); if (-not $app.WaitForExit(5000)) { $app.Kill() } }
     if ($null -eq $before) { Remove-ItemProperty $personalize -Name AppsUseLightTheme } else { Set-ItemProperty $personalize -Name AppsUseLightTheme -Value $before }

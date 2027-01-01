@@ -1,5 +1,8 @@
 # Thay đổi
 
+## 1.3.1
+- Trong nền tối, thực đơn và thanh cuộn cũng tối theo. Phần này dùng hàm Windows không có tài liệu; bản Windows nào thiếu hàm đó thì hai chỗ này vẫn sáng như ở 1.3.0.
+
 ## 1.3.0
 - Giao diện mới: tám tab nằm ở cột trái, nội dung nằm trong khung bo góc, chữ to và thoáng hơn.
 - Tab Tiến trình: số tổng của CPU, RAM, ổ đĩa to và đậm ở đầu cột; ô số tô xanh đậm dần theo mức dùng; dòng dưới chuột được tô nhẹ.
