@@ -85,7 +85,7 @@ New-Item (Split-Path $fake) -ItemType Directory | Out-Null
 Add-Type -OutputAssembly $fake -OutputType WindowsApplication -TypeDefinition ($common.Replace("static class Log", "[assembly: System.Reflection.AssemblyFileVersion(`"1.11.0.0`")] static class Log") + @"
 static class Files { static void Main(string[] a) { Log.Add("qcfile " + string.Join("|", a)); } }
 "@)
-function Log-Text { if (Test-Path $log) { (Get-Content $log) -join "; " } else { "" } }
+function Log-Text { if (Test-Path $log) { (Get-Content $log -Encoding UTF8) -join "; " } else { "" } }
 function Bars { @(Get-Process qcbar -ErrorAction SilentlyContinue) }
 # Lệnh khởi động lại chỉ mở khi thanh đã chạy đủ 30 giây.
 function Wait-Rested { $null = Wait-For 45 { $bars = Bars; $bars.Count -eq 1 -and ((Get-Date) - $bars[0].StartTime).TotalSeconds -gt 31 } }
@@ -210,7 +210,7 @@ try {
     Set-Content $log ""
     $isDone = Run-Test "mo_vi_tri_that"
     $null = Wait-For 10 { (Log-Text) -like "*qcfile*" }
-    Assert "QCfile có --chon: nhận đúng đường dẫn" ($isDone -and (Get-Content $log) -contains "qcfile --chon|$env:QCTM_FILE") (Log-Text)
+    Assert "QCfile có --chon: nhận đúng đường dẫn" ($isDone -and (Get-Content $log -Encoding UTF8) -contains "qcfile --chon|$env:QCTM_FILE") (Log-Text)
 
     # QCfile thật đang phát hành, được đặt làm app mở thư mục như "Thay Explorer.cmd" làm.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12

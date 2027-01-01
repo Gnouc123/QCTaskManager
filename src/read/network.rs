@@ -177,6 +177,13 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::time::Duration;
 
+    /// Số byte của một tiến trình từ lần đọc trước.
+    fn count(network: &mut Network, pid: u32) -> f64 {
+        let since = network.since;
+        let speed = network.take().get(&pid).copied().unwrap_or(0.0);
+        speed * network.since.duration_since(since).as_secs_f64()
+    }
+
     /// Gửi 8 MB qua TCP trong chính bài thử rồi xem có đếm đúng cho PID này không.
     #[test]
     #[ignore = "phiên ETW dùng chung một tên, phải chạy riêng: bài thử của worker cũng dọn phiên này"]
@@ -205,11 +212,13 @@ mod tests {
             .unwrap();
         sender.join().unwrap();
         assert_eq!(received.len(), SIZE);
-        thread::sleep(Duration::from_millis(2500));
-        let speeds = network.take();
-        let own = speeds.get(&std::process::id()).copied().unwrap_or(0.0);
-        let bytes = own * started.elapsed().as_secs_f64();
-        println!("{bytes} byte, {} tiến trình", speeds.len());
+        // Lệnh đẩy trong `take` chỉ kịp cho lần đọc sau, nên phải đọc vài lần như app, rồi cộng lại.
+        let mut bytes = 0.0;
+        for _ in 0..6 {
+            thread::sleep(Duration::from_millis(500));
+            bytes += count(&mut network, std::process::id());
+        }
+        println!("{bytes} byte sau {:?}", started.elapsed());
         // Cả gửi và nhận đều là của tiến trình này.
         assert!(bytes > SIZE as f64 * 0.9, "{bytes}");
         assert!(bytes < SIZE as f64 * 3.0, "{bytes}");
@@ -230,9 +239,7 @@ mod tests {
             let ended = Instant::now();
             let mut bytes = 0.0;
             while bytes < size * 0.98 && ended.elapsed().as_secs() < 10 {
-                let since = network.since;
-                bytes += network.take().get(&pid).copied().unwrap_or(0.0)
-                    * network.since.duration_since(since).as_secs_f64();
+                bytes += count(&mut network, pid);
                 thread::sleep(Duration::from_millis(500));
             }
             let delay = ended.elapsed().as_secs_f64();
