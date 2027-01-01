@@ -122,8 +122,17 @@ function Read-Dialog($Dialog) {
 
 # ----- QCfile -----
 function Get-Qcfile($Tag) {
-    $from = if ($Tag) { "https://github.com/Gnouc123/QCfile/releases/download/$Tag" } else { "https://github.com/Gnouc123/QCfile/releases/latest/download" }
-    $folder = Join-Path $root "ban-$(if ($Tag) { $Tag } else { 'moi-nhat' })"
+    $label = if ($Tag) { $Tag } else { "moi-nhat" }
+    if (-not $Tag) {
+        # Lúc QCfile đang phát hành, bản mới nhất chưa có file: lấy bản gần nhất đã có.
+        $headers = @{ "User-Agent" = "thu-qcfile" }
+        if ($env:GH_TOKEN) { $headers.Authorization = "Bearer $env:GH_TOKEN" }
+        $releases = Invoke-RestMethod "https://api.github.com/repos/Gnouc123/QCfile/releases" -Headers $headers
+        $Tag = ($releases | Where-Object { -not $_.prerelease -and $_.assets.name -contains "qcfile.exe" -and $_.assets.name -contains "SHA256SUMS.txt" } | Select-Object -First 1).tag_name
+        if (-not $Tag) { throw "Không thấy bản QCfile nào để thử" }
+    }
+    $from = "https://github.com/Gnouc123/QCfile/releases/download/$Tag"
+    $folder = Join-Path $root "ban-$label"
     New-Item $folder -ItemType Directory | Out-Null
     foreach ($name in "qcfile.exe", "SHA256SUMS.txt") { Save-File "$from/$name" (Join-Path $folder $name) }
     $file = Join-Path $folder "qcfile.exe"

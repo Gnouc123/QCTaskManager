@@ -124,6 +124,8 @@ jobs:
       - name: Thử đóng QCfile và mở bằng --xem
         timeout-minutes: 10
         shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: ./scripts/thu-qcfile.ps1
 
   thay-task-manager:

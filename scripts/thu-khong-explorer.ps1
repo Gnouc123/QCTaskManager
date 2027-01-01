@@ -213,12 +213,12 @@ try {
     $null = Wait-For 10 { (Log-Text) -like "*qcfile*" }
     Assert "QCfile có --chon: nhận đúng đường dẫn" ($isDone -and (Get-Content $log -Encoding UTF8) -contains "qcfile --chon|$env:QCTM_FILE") (Log-Text)
 
-    # QCfile thật đang phát hành, được đặt làm app mở thư mục như "Thay Explorer.cmd" làm.
+    # QCfile thật bản cuối chưa có --chon, được đặt làm app mở thư mục như "Thay Explorer.cmd" làm.
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $real = Join-Path $root "qcfile-that\qcfile.exe"
     New-Item (Split-Path $real) -ItemType Directory | Out-Null
     foreach ($name in "qcfile.exe", "SHA256SUMS.txt") {
-        Invoke-WebRequest "https://github.com/Gnouc123/QCfile/releases/latest/download/$name" -OutFile (Join-Path (Split-Path $real) $name) -UseBasicParsing
+        Invoke-WebRequest "https://github.com/Gnouc123/QCfile/releases/download/v1.10.0/$name" -OutFile (Join-Path (Split-Path $real) $name) -UseBasicParsing
     }
     $hash = (Get-FileHash $real -Algorithm SHA256).Hash
     if (-not (Select-String -Path (Join-Path (Split-Path $real) "SHA256SUMS.txt") -Pattern "^$hash\s+qcfile\.exe" -Quiet)) { throw "qcfile.exe tải về không khớp SHA256SUMS.txt" }
