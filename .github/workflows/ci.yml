@@ -57,6 +57,10 @@ jobs:
       - name: Thử màu sáng, tối, tương phản cao
         shell: powershell
         run: ./scripts/thu-mau.ps1 -Out shots-mau
+      - name: TẠM THỜI in ảnh ra log
+        if: always()
+        run: |
+          foreach ($file in Get-ChildItem shots-mau/*.png) { "ANH $($file.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
       - name: Đo từng khâu lúc mở
         run: |
           foreach ($run in 1..5) {

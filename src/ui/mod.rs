@@ -2,6 +2,7 @@
 
 mod actions;
 mod boost;
+mod dark;
 mod details;
 mod dialogs;
 mod draw;
@@ -335,6 +336,7 @@ fn show_tab(wanted: View) {
             return;
         };
         controls.bodies[wanted as usize] = created;
+        color_scroll_bars(created);
         let list = has_list(wanted).then_some(created);
         processes::set_controls(controls, list);
     }
@@ -567,6 +569,7 @@ pub fn run(timing: Option<OsString>, is_reopened: bool, wanted: Option<Key>) -> 
         // Nền sáng là mặc định của Windows, khỏi phải nạp DWM lúc đang mở.
         if theme().colors.is_dark() {
             color_title(window);
+            dark::set_menus(true);
         }
         timing::mark("Tạo cửa sổ");
         // Hiện khung ngay rồi mới dựng bên trong. Chưa kích hoạt ở đây, vì lúc đó Windows nạp bộ gõ
@@ -589,6 +592,7 @@ pub fn run(timing: Option<OsString>, is_reopened: bool, wanted: Option<Key>) -> 
         let dpi = GetDpiForWindow(window) as i32;
         processes::start(controls, dpi, worker, extras, notify(WM_DETAILS))?;
         target.store(window.0 as isize, Ordering::Release);
+        color_scroll_bars(controls.list);
         if dpi != system_dpi {
             let (width, height) = (scale(size.0, dpi), scale(size.1, dpi));
             let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
@@ -1110,7 +1114,12 @@ fn draw_window(window: HWND) {
 fn recolor(window: HWND) {
     if let Some(controls) = processes::controls() {
         lists(controls).for_each(list::set_colors);
+        let bodies = VIEWS.into_iter().map(|view| body(controls, view));
+        bodies
+            .filter(|body| !body.is_invalid())
+            .for_each(color_scroll_bars);
     }
+    dark::set_menus(theme().colors.is_dark());
     color_title(window);
     // SAFETY: cửa sổ còn sống. Đổi trạng thái rồi trả lại để thanh tiêu đề được vẽ bằng màu mới.
     unsafe {
@@ -1121,6 +1130,10 @@ fn recolor(window: HWND) {
         let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
         let _ = RedrawWindow(Some(window), None, None, flags);
     }
+}
+
+fn color_scroll_bars(body: HWND) {
+    dark::set_scroll_bars(body, theme().colors.is_dark());
 }
 
 /// Xin thanh tiêu đề tối hoặc sáng theo bảng màu. Windows quá cũ thì để sáng.
