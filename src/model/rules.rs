@@ -27,8 +27,8 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
 
-/// Bản QCfile đầu tiên nhận `--chon "<đường dẫn>"`. CHƯA XÁC MINH: cú pháp do chủ dự án dự kiến, QCfile
-/// 1.10.0 chưa có. Bản cũ hơn gặp lệnh này thì mở nhầm thư mục khác, nên phải xem phiên bản trước.
+/// Bản QCfile đầu tiên nhận `--chon "<đường dẫn>"`, theo tài liệu của QCfile. Bản cũ hơn gặp lệnh này thì
+/// chỉ mở cửa sổ, không báo lỗi, nên phải xem phiên bản trước.
 const FIRST_CHOOSING: [u32; 3] = [1, 11, 0];
 
 pub fn can_choose(version: [u32; 3]) -> bool {

@@ -151,6 +151,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo build --locked --release --target $env:TARGET
       - run: cargo test --locked --no-run --target $env:TARGET
+      # Bản 1.11.0, bản đầu tiên có lệnh --chon.
+      - uses: actions/checkout@v7
+        with:
+          repository: Gnouc123/QCfile
+          ref: 95b0341bcf7491ef54f121d9d77fa469542b4eb2
+          path: qcfile-nguon
+      - run: cargo build --locked --release --target $env:TARGET
+        working-directory: qcfile-nguon
       - name: Thử khi không có Explorer
         timeout-minutes: 8
         shell: powershell

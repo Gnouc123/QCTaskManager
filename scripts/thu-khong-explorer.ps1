@@ -1,6 +1,6 @@
 ﻿# Thử app khi Explorer đã tắt và QCsearch làm giao diện. Chỉ dùng trên máy ảo GitHub, bằng Windows PowerShell.
 # qcbar.exe, qcshell.exe ở đây là chương trình giả, chỉ theo đúng các lệnh và cách canh đã thống nhất.
-param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe")
+param([string]$Exe = "target\x86_64-pc-windows-msvc\release\qctaskmanager.exe", [string]$NewQcfile = "qcfile-nguon\target\x86_64-pc-windows-msvc\release\qcfile.exe")
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 if (-not $env:GITHUB_ACTIONS) { throw "Chỉ chạy trên GitHub Actions" }
@@ -21,6 +21,7 @@ public static class Ui {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint id, StringBuilder text, int size, uint flags);
     [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint id, uint flags);
     public static string Text(IntPtr w) { var b = new StringBuilder(500); SendMessage(w, 0xD, (IntPtr)500, b); return b.ToString(); }
+    public static IntPtr Child(IntPtr parent, string name) { return FindWindowEx(parent, IntPtr.Zero, name, null); }
     public static IntPtr Shown(uint owner, string name) {
         for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, name, null)) != IntPtr.Zero;) {
             uint pid; GetWindowThreadProcessId(w, out pid);
@@ -232,6 +233,17 @@ try {
     $isShown = Wait-For 15 { ($script:files = [Ui]::Shown(0, "QCfileWindow")) -ne $none }
     Start-Sleep 1
     Assert "QCfile $version`: mở được thư mục" ($isDone -and $isShown -and [Ui]::Text($files) -like "*Kho ảnh, 1*") "cửa sổ '$([Ui]::Text($files))'"
+    Get-Process qcfile -ErrorAction SilentlyContinue | Stop-Process -Force
+
+    # QCfile thật từ bản có --chon: phải chọn đúng một mục trong hai.
+    $new = (Resolve-Path $NewQcfile).Path
+    Set-Content -LiteralPath (Join-Path $kho "khác.txt") "y"
+    Set-Item "$classes\open\command" -Value "`"$new`" --mo `"%1`""
+    $isDone = Run-Test "mo_vi_tri_that"
+    $null = Wait-For 15 { ($script:files = [Ui]::Shown(0, "QCfileWindow")) -ne $none }
+    $bar = { [Ui]::Text([Ui]::Child($script:files, "msctls_statusbar32")) }
+    $isChosen = Wait-For 10 { (& $bar) -like "2 mục, đang chọn 1*" }
+    Assert "QCfile $((Get-Item $new).VersionInfo.FileVersion): mở và chọn sẵn file" ($isDone -and $isChosen -and [Ui]::Text($files) -like "*Kho ảnh, 1*") "cửa sổ '$([Ui]::Text($files))', '$(& $bar)'"
     Assert "Không có explorer.exe nào được mở" (-not (Get-Process explorer -ErrorAction SilentlyContinue)) ""
 } finally {
     Get-Process qcfile, qcshell, qcbar, qctaskmanager -ErrorAction SilentlyContinue | Stop-Process -Force

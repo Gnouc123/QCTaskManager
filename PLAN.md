@@ -203,7 +203,7 @@ tests/
 **QCsearch làm giao diện thay Explorer** (`src/read/qcsearch.rs`, `src/act/bar.rs`): nhận ra khi `GetShellWindow` rỗng **và** có `qcshell.exe` chạy từ `C:\Program Files\QCsearch` trong phiên này.
 - Hành động 3 đổi thành khởi động lại thanh: chạy `qcbar.exe --dong`, chờ nó tắt, chờ 5 giây cho `qcshell` tự mở lại, chưa có thì chạy `qcbar.exe --thay`. `qcshell` đếm mọi lần thanh tắt, 3 lần trong 60 giây là trả lại Explorer, nên khóa 30 giây sau mỗi lần và khi thanh mới mở chưa đủ 30 giây. Không đóng ngang `qcbar`, không đụng `qcshell`. App có quyền quản trị thì không làm, như với Explorer.
 - Đóng `qcbar.exe`, `qcshell.exe` ở đúng thư mục trên: luôn hỏi và nói hậu quả. Đóng cả nhóm hay cả cây thì chừa hai chương trình này.
-- Mở thư mục chứa file khi không có Explorer: `qcfile.exe --chon "<đường dẫn>"` với QCfile từ 1.11.0 (**CHƯA XÁC MINH**, cú pháp dự kiến; số bản nằm ở `FIRST_CHOOSING`, `src/model/rules.rs`), còn lại thì mở thư mục bằng `ShellExecuteExW`.
+- Mở thư mục chứa file khi không có Explorer: `qcfile.exe --chon "<đường dẫn>"` với QCfile từ 1.11.0 (cú pháp và cách tìm file: `cai-dat/GOI-TU-APP-KHAC.md` của QCfile), còn lại thì mở thư mục bằng `ShellExecuteExW`.
 - Chỗ còn gọi `explorer.exe`: khởi động lại Explorer (`src/act/explorer.rs`) và mở thư mục lúc Explorer làm giao diện (`src/ui/actions.rs`).
 
 Lệnh chỉ mở thứ khác, không thay đổi gì: mở thư mục chứa file, xem thuộc tính, chép dòng.
