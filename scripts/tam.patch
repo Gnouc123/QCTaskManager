@@ -40,9 +40,95 @@ index 95fce24..deda98e 100644
 +    result
 +}
 diff --git a/src/ui/processes.rs b/src/ui/processes.rs
-index f142d60..190d2ed 100644
+index f142d60..251f10f 100644
 --- a/src/ui/processes.rs
 +++ b/src/ui/processes.rs
+@@ -518,16 +518,16 @@ fn status(processes: usize, memory: Option<&Memory>) -> String {
+ pub fn on_details() {
+     let has_names = with_state(|state| {
+         let mut has_names = false;
+-        for detail in state.details.take() {
++        for detail in super::tam("take", || state.details.take()) {
+             match detail {
+                 Detail::Name(path, name) => {
+                     has_names |= name.is_some();
+-                    state.names.insert(path, name.as_deref().map(Title::new));
++                    state.names.insert(path, super::tam("title", || name.as_deref().map(Title::new)));
+                 }
+                 Detail::Icon(path, size, Some(icon)) if size == state.layout.icon_size as u32 => {
+                     let place = if path.is_some() { -1 } else { 0 };
+                     // SAFETY: bộ ảnh và icon còn sống; bộ ảnh giữ bản sao riêng.
+-                    let index = unsafe { ImageList_ReplaceIcon(state.icons, place, icon.handle()) };
++                    let index = super::tam("ReplaceIcon", || unsafe { ImageList_ReplaceIcon(state.icons, place, icon.handle()) }); super::tam("drop icon", || drop(icon));
+                     match path {
+                         Some(path) => {
+                             state.icon_of.insert(path, index.max(0));
+@@ -542,8 +542,8 @@ pub fn on_details() {
+     });
+     match has_names {
+         Some(true) if super::view() == View::Details => process_details::rebuild(),
+-        Some(true) => rebuild(is_held()),
+-        _ => repaint(),
++        Some(true) => { let held = super::tam("is_held", is_held); super::tam("rebuild", || rebuild(held)) }
++        _ => super::tam("repaint", repaint),
+     }
+ }
+ 
+@@ -579,12 +579,12 @@ fn rebuild(is_held: bool) {
+         let Some(tick) = tick else {
+             return (state.controls.list, 0, 0, None);
+         };
+-        state.titles = tick.items.iter().map(|item| title(item, names)).collect();
++        super::tam("titles", || state.titles = tick.items.iter().map(|item| title(item, names)).collect());
+         let held: Option<HashMap<Id, usize>> = is_held.then(|| {
+             let places = rows.iter().enumerate();
+             places.map(|(place, row)| (row.id.clone(), place)).collect()
+         });
+-        *rows = list::rows(&tick.items, &state.titles, &state.view, held.as_ref());
++        super::tam("rows", || *rows = list::rows(&tick.items, &state.titles, &state.view, held.as_ref()));
+         let selected = state
+             .selected
+             .as_ref()
+@@ -598,10 +598,10 @@ fn rebuild(is_held: bool) {
+     };
+     if count != old_count {
+         let flags = (LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL) as isize;
+-        send(list, LVM_SETITEMCOUNT, count, flags);
++        super::tam("SETITEMCOUNT", || send(list, LVM_SETITEMCOUNT, count, flags));
+     }
+     if rows::selected(list) != selected {
+-        select(list, selected);
++        super::tam("select", || select(list, selected));
+     }
+     // App đang chọn vừa đóng.
+     if had_selection == Some(true) && selected.is_none() {
+@@ -784,7 +784,7 @@ fn repaint() {
+     let Some(list) = with_state(|state| state.controls.list) else {
+         return;
+     };
+-    if rows::is_out_of_sight(list) {
++    if super::tam("is_out_of_sight", || rows::is_out_of_sight(list)) {
+         with_state(|state| state.is_stale = true);
+         return;
+     }
+@@ -794,7 +794,7 @@ fn repaint() {
+     let Some(changed) = with_state(|state| {
+         state.is_stale = false;
+         let end = (top + page).min(state.rows.len());
+-        let new: Vec<Cells> = (top..end).filter_map(|row| state.cells(row)).collect();
++        let new: Vec<Cells> = super::tam("cells", || (top..end).filter_map(|row| state.cells(row)).collect());
+         let old = std::mem::replace(&mut state.shown, new);
+         let old_from = std::mem::replace(&mut state.shown_from, top);
+         let mut changed: Vec<(usize, [bool; COLUMNS])> = Vec::new();
+@@ -841,7 +841,7 @@ fn repaint() {
+     if let Some(row) = gone {
+         rows::erase_below(list, row);
+     }
+-    rows::track(list);
++    super::tam("track", || rows::track(list));
+ }
+ 
+ /// Cột nào của dòng phải vẽ lại.
 @@ -1084,9 +1084,9 @@ fn show_status() {
      });
      if let Some(Some((controls, text, is_moved))) = changed {
