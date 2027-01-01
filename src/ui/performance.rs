@@ -356,14 +356,15 @@ fn paint(window: HWND) {
     }
 }
 
-fn color(id: Id) -> u32 {
-    match id {
-        Id::Cpu => 0x1F6FB5,
-        Id::Memory => 0x7A3FA0,
-        Id::Disk(_) => 0x3C8D2F,
-        Id::Network(_) => 0xA8561B,
-        Id::Gpu => 0x1B8484,
-    }
+fn color(id: Id, is_dark: bool) -> u32 {
+    let (light, dark) = match id {
+        Id::Cpu => (0x1F6FB5, 0x5AA9E6),
+        Id::Memory => (0x7A3FA0, 0xB583D9),
+        Id::Disk(_) => (0x3C8D2F, 0x7CC56C),
+        Id::Network(_) => (0xA8561B, 0xDE9255),
+        Id::Gpu => (0x1B8484, 0x4FC0C0),
+    };
+    if is_dark { dark } else { light }
 }
 
 /// Một mục ở cột trái đang chọn.
@@ -652,7 +653,12 @@ unsafe fn plot(
     if width < 2 || height < 2 {
         return;
     }
-    let ink = color(id);
+    let colors = theme().colors;
+    // Ở chế độ tương phản cao thì dùng màu chữ của Windows.
+    let ink = match colors.on_selected {
+        Some(_) => colors.text,
+        None => color(id, colors.is_dark()),
+    };
     let top = pane.history.top(id, index, chart);
     let point = |(x, value): (f64, f64)| POINT {
         x: area.left + (x * f64::from(width)).round() as i32,
@@ -662,7 +668,6 @@ unsafe fn plot(
     // vùng cắt được trả lại ở cuối.
     unsafe {
         let saved = SaveDC(dc);
-        let colors = theme().colors;
         fill(dc, area, colors.card);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
         SelectObject(dc, GetStockObject(DC_PEN));
@@ -815,7 +820,7 @@ mod tests {
             for head in &heads {
                 assert_eq!(
                     GetPixel(dc, head.left, head.bottom + 5),
-                    gdi(color(Id::Gpu))
+                    gdi(color(Id::Gpu, theme().colors.is_dark()))
                 );
             }
             SelectObject(dc, old);

@@ -7,6 +7,9 @@ use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
+use crate::model::tweak::Value;
+use crate::win::registry::{Hive, lookup};
+
 /// Bảng màu, viết `0xRRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colors {
@@ -39,6 +42,29 @@ pub struct Colors {
 }
 
 impl Colors {
+    /// Bảng màu theo cài đặt Windows lúc này. Không đọc được thì dùng nền sáng.
+    fn current() -> Self {
+        let read = |path, name| lookup(Hive::CurrentUser, path, name).ok().flatten();
+        // Windows giữ cờ tương phản cao dưới dạng chữ; bit đầu là đang bật (HCF_HIGHCONTRASTON).
+        let contrast = match read(r"Control Panel\Accessibility\HighContrast", "Flags") {
+            Some(Value::Text(flags)) => flags.trim().parse().unwrap_or(0),
+            Some(Value::Number(flags)) => flags,
+            None => 0,
+        };
+        if contrast & 1 != 0 {
+            return Self::high_contrast();
+        }
+        let path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        match read(path, "AppsUseLightTheme") {
+            Some(Value::Number(0)) => DARK,
+            _ => LIGHT,
+        }
+    }
+
+    pub fn is_dark(&self) -> bool {
+        *self == DARK
+    }
+
     /// Màu của Windows cho chế độ tương phản cao. Không có màu khi chuột chỉ vào và không tô ô số.
     pub fn high_contrast() -> Self {
         let color = |index: SYS_COLOR_INDEX| {
@@ -528,7 +554,7 @@ impl Drop for Fonts {
 /// Màu, chữ và DPI mà mọi phần của cửa sổ đang dùng.
 pub struct Theme {
     pub colors: Colors,
-    pub fonts: Fonts,
+    pub fonts: Rc<Fonts>,
     pub dpi: i32,
 }
 
@@ -551,13 +577,33 @@ pub fn theme() -> Rc<Theme> {
 /// Đổi phông theo DPI. Phông cũ còn sống tới khi bên gọi bỏ giá trị trả về, nên phải gửi phông mới cho
 /// các control trước.
 pub fn set_dpi(dpi: i32) -> Option<Rc<Theme>> {
-    THEME.replace(Some(Rc::new(create(dpi))))
+    let new = Theme {
+        colors: theme().colors,
+        fonts: Rc::new(Fonts::new(dpi)),
+        dpi,
+    };
+    THEME.replace(Some(Rc::new(new)))
+}
+
+/// Xem lại cài đặt màu của Windows. Trả về `true` nếu bảng màu đã đổi, khi đó phải vẽ lại hết.
+pub fn refresh_colors() -> bool {
+    let old = theme();
+    let colors = Colors::current();
+    if old.colors == colors {
+        return false;
+    }
+    THEME.set(Some(Rc::new(Theme {
+        colors,
+        fonts: old.fonts.clone(),
+        dpi: old.dpi,
+    })));
+    true
 }
 
 fn create(dpi: i32) -> Theme {
     Theme {
-        colors: LIGHT,
-        fonts: Fonts::new(dpi),
+        colors: Colors::current(),
+        fonts: Rc::new(Fonts::new(dpi)),
         dpi,
     }
 }

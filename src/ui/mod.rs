@@ -28,8 +28,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, UpdateWindow,
+    BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE,
+    RDW_INVALIDATE, RedrawWindow, UpdateWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
@@ -45,7 +47,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_DELETE, VK_F5, VK_F10, VK_SHIFT, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Error, HSTRING, PCWSTR, Result, w};
+use windows::core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
 pub use replace::uninstall;
 
@@ -562,6 +564,10 @@ pub fn run(timing: Option<OsString>, is_reopened: bool, wanted: Option<Key>) -> 
             None,
         )?;
         let _ = ChangeWindowMessageFilterEx(window, WM_SHOW, MSGFLT_ALLOW, None);
+        // Nền sáng là mặc định của Windows, khỏi phải nạp DWM lúc đang mở.
+        if theme().colors.is_dark() {
+            color_title(window);
+        }
         timing::mark("Tạo cửa sổ");
         // Hiện khung ngay rồi mới dựng bên trong. Chưa kích hoạt ở đây, vì lúc đó Windows nạp bộ gõ
         // và việc này lâu hơn cả phần dựng và vẽ danh sách.
@@ -1089,6 +1095,37 @@ fn draw_window(window: HWND) {
     }
 }
 
+/// Đổi mọi phần sang bảng màu vừa chọn.
+fn recolor(window: HWND) {
+    if let Some(controls) = processes::controls() {
+        lists(controls).for_each(list::set_colors);
+    }
+    color_title(window);
+    // SAFETY: cửa sổ còn sống. Đổi trạng thái rồi trả lại để thanh tiêu đề được vẽ bằng màu mới.
+    unsafe {
+        let is_active = GetForegroundWindow() == window;
+        for state in [!is_active, is_active] {
+            send(window, WM_NCACTIVATE, state.into(), 0);
+        }
+        let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
+        let _ = RedrawWindow(Some(window), None, None, flags);
+    }
+}
+
+/// Xin thanh tiêu đề tối hoặc sáng theo bảng màu. Windows quá cũ thì để sáng.
+fn color_title(window: HWND) {
+    let is_dark = BOOL::from(theme().colors.is_dark());
+    // SAFETY: cửa sổ còn sống; giá trị là biến cục bộ và được truyền kèm đúng kích thước.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const is_dark).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    };
+}
+
 /// Vẽ nút trong `NM_CUSTOMDRAW`.
 ///
 /// # Safety
@@ -1359,6 +1396,12 @@ extern "system" fn window_proc(
                     let _ = SetFocus(Some(controls.search));
                 }
                 LRESULT(0)
+            }
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+                if style::refresh_colors() {
+                    recolor(window);
+                }
+                DefWindowProcW(window, message, wparam, lparam)
             }
             WM_GETMINMAXINFO => {
                 let info = &mut *(lparam.0 as *mut MINMAXINFO);
