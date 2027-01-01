@@ -1086,7 +1086,7 @@ fn show_status() {
         // SAFETY: control còn sống; chuỗi sống tới hết câu lệnh.
         let _ = unsafe { SetWindowTextW(controls.status, &HSTRING::from(text)) };
         if is_moved {
-            super::layout(controls);
+            super::place_status(controls);
         }
     }
 }

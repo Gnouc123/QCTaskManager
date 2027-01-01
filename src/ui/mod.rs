@@ -987,26 +987,37 @@ fn layout(controls: Controls) {
         let button_left = (area.right - size(BUTTON_WIDTH + MARGIN)).max(0);
         place(controls.button, button_left, top, size(BUTTON_WIDTH), tall);
         place(controls.mode, size(MARGIN), top, size(MODE_WIDTH), tall);
-        let status = status_area(area, dpi);
-        let warn = if processes::has_summary() {
-            size(WARN_WIDTH)
-        } else {
-            0
-        };
-        let width = status.right - status.left - warn;
-        let height = status.bottom - status.top;
-        place(
-            controls.status,
-            status.left + warn,
-            status.top,
-            width,
-            height,
-        );
         // Khung, viền ô tìm và ký hiệu cảnh báo do cửa sổ chính vẽ.
         let _ = InvalidateRect(Some(controls.window), None, false);
     }
+    place_status(controls);
     if view() == View::Processes {
         processes::fit_columns();
+    }
+}
+
+/// Câu trạng thái nhường chỗ cho ký hiệu cảnh báo khi đang là một kết luận.
+fn place_status(controls: Controls) {
+    let mut area = RECT::default();
+    // SAFETY: các cửa sổ còn sống; `area` là biến cục bộ.
+    unsafe {
+        let _ = GetClientRect(controls.window, &mut area);
+        let dpi = GetDpiForWindow(controls.window) as i32;
+        let status = status_area(area, dpi);
+        let warn = match processes::has_summary() {
+            true => scale(WARN_WIDTH, dpi),
+            false => 0,
+        };
+        let _ = MoveWindow(
+            controls.status,
+            status.left + warn,
+            status.top,
+            (status.right - status.left - warn).max(0),
+            (status.bottom - status.top).max(0),
+            true,
+        );
+        // Ký hiệu cảnh báo do cửa sổ chính vẽ.
+        let _ = InvalidateRect(Some(controls.window), Some(&status), false);
     }
 }
 

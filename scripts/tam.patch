@@ -1,0 +1,95 @@
+diff --git a/src/ui/mod.rs b/src/ui/mod.rs
+index 95fce24..deda98e 100644
+--- a/src/ui/mod.rs
++++ b/src/ui/mod.rs
+@@ -699,7 +699,7 @@ fn message_loop(controls: Controls) -> Result<()> {
+                 _ if IsDialogMessageW(controls.window, &message).as_bool() => {}
+                 _ => {
+                     let _ = TranslateMessage(&message);
+-                    DispatchMessageW(&message);
++                    tam(&format!("dispatch {:#x}", message.message), || DispatchMessageW(&message));
+                 }
+             }
+         }
+@@ -1251,7 +1251,8 @@ fn command(window: HWND, id: usize) {
+     }
+ }
+ 
+-extern "system" fn window_proc(
++extern "system" fn window_proc(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT { tam(&format!("window_proc {m:#x} {:#x}", a.0), || window_proc_that(w, m, a, b)) }
++extern "system" fn window_proc_that(
+     window: HWND,
+     message: u32,
+     wparam: WPARAM,
+@@ -1458,3 +1459,17 @@ extern "system" fn window_proc(
+         }
+     }
+ }
++
++pub fn tam<T>(name: &str, work: impl FnOnce() -> T) -> T {
++    let watch = std::time::Instant::now();
++    let result = work();
++    let ms = watch.elapsed().as_millis();
++    if ms >= 50 {
++        use std::io::Write;
++        let path = std::env::temp_dir().join("tam.txt");
++        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
++            let _ = writeln!(file, "TRACE {ms} ms {name}");
++        }
++    }
++    result
++}
+diff --git a/src/ui/processes.rs b/src/ui/processes.rs
+index f142d60..190d2ed 100644
+--- a/src/ui/processes.rs
++++ b/src/ui/processes.rs
+@@ -1084,9 +1084,9 @@ fn show_status() {
+     });
+     if let Some(Some((controls, text, is_moved))) = changed {
+         // SAFETY: control còn sống; chuỗi sống tới hết câu lệnh.
+-        let _ = unsafe { SetWindowTextW(controls.status, &HSTRING::from(text)) };
++        super::tam("SetWindowText", || { let _ = unsafe { SetWindowTextW(controls.status, &HSTRING::from(text)) }; });
+         if is_moved {
+-            super::place_status(controls);
++            super::tam("place_status", || super::place_status(controls));
+         }
+     }
+ }
+diff --git a/src/ui/style.rs b/src/ui/style.rs
+index cc36e12..8709c2f 100644
+--- a/src/ui/style.rs
++++ b/src/ui/style.rs
+@@ -352,7 +352,7 @@ impl Canvas<'_> {
+         let sheet = self.sheet;
+         // SAFETY: GdiFlush để các lệnh vẽ trước đã xong; vùng nhớ dài đúng `width * height`.
+         let pixels = unsafe {
+-            let _ = GdiFlush();
++            super::tam("GdiFlush", || { let _ = GdiFlush(); });
+             std::slice::from_raw_parts_mut(sheet.pixels, (sheet.width * sheet.height) as usize)
+         };
+         cover(pixels, sheet.width, &self.inside(area), radius, color);
+@@ -407,7 +407,7 @@ impl Canvas<'_> {
+         unsafe {
+             let old = SelectObject(self.dc(), font.into());
+             let (text, mark) = (PCWSTR(text.as_ptr()), GGI_MARK_NONEXISTING_GLYPHS);
+-            GetGlyphIndicesW(self.dc(), text, 1, index.as_mut_ptr(), mark);
++            super::tam("GetGlyphIndices", || GetGlyphIndicesW(self.dc(), text, 1, index.as_mut_ptr(), mark));
+             SelectObject(self.dc(), old);
+         }
+         let is_there = index[0] != 0xFFFF;
+@@ -433,12 +433,13 @@ impl Canvas<'_> {
+         unsafe {
+             let old = SelectObject(self.dc(), font.into());
+             SetTextColor(self.dc(), gdi(color));
+-            DrawTextW(
++            let name = format!("DrawText {}", String::from_utf16_lossy(units).escape_unicode().to_string().chars().take(90).collect::<String>());
++ super::tam(&name, || DrawTextW(
+                 self.dc(),
+                 units,
+                 &mut area,
+                 format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
+-            );
++            ));
+             SelectObject(self.dc(), old);
+         }
+     }

@@ -2,28 +2,26 @@
 name: Tam thoi
 on:
   push:
-    paths: [".github/workflows/tam.yml", "scripts/tam-cuon.ps1"]
+    paths: [".github/workflows/tam.yml", "scripts/tam-cuon.ps1", "scripts/tam.patch"]
 permissions:
   contents: read
 jobs:
   cuon:
     runs-on: windows-2022
+    strategy:
+      matrix:
+        luot: [1, 2]
     timeout-minutes: 30
     env:
       TARGET: x86_64-pc-windows-msvc
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+      - run: git apply --ignore-whitespace scripts/tam.patch
       - run: cargo build --locked --release --target $env:TARGET
       - name: Tìm chỗ khựng
         run: |
-          $moi = "target\$env:TARGET\release\qctaskmanager.exe"
-          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v1.2.1/QCTaskManager.zip" -OutFile cu.zip
-          Expand-Archive cu.zip cu
-          $cu = (Get-ChildItem cu -Recurse -Filter qctaskmanager.exe)[0].FullName
-          foreach ($luot in 1..2) { ./scripts/tam-cuon.ps1 $cu "Cu $luot"; ./scripts/tam-cuon.ps1 $moi "Moi $luot" }
-          ./scripts/thu-mau.ps1
-          foreach ($luot in 3..4) { ./scripts/tam-cuon.ps1 $cu "Cu $luot"; ./scripts/tam-cuon.ps1 $moi "Moi $luot" }
-      - name: So bản trước, nhiều lượt
-        if: always()
-        run: ./scripts/so-voi-ban-truoc.ps1 -Rounds 16
+          foreach ($luot in 1..2) {
+            ./scripts/tam-cuon.ps1 "target\$env:TARGET\release\qctaskmanager.exe" "Moi $luot"
+            Get-Content "$env:TEMP\tam.txt" -ErrorAction SilentlyContinue
+          }
