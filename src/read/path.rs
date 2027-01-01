@@ -71,7 +71,8 @@ impl Finder {
     }
 }
 
-fn from_process(pid: u32) -> Option<String> {
+/// Chỉ hỏi chính tiến trình đó, không dùng cách phụ.
+pub fn from_process(pid: u32) -> Option<String> {
     let process = Handle::of_process(pid).ok()?;
     let mut buffer = vec![0u16; MAX_PATH_LENGTH];
     let mut length = buffer.len() as u32;

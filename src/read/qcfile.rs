@@ -1,5 +1,5 @@
 //! Nhận ra QCfile, app quản lý file của cùng tác giả, để đóng nó cho đúng. Chỉ đọc, và chỉ gọi khi
-//! người dùng bấm đóng, không gọi theo nhịp đọc.
+//! người dùng bấm, không gọi theo nhịp đọc.
 //!
 //! Tên lớp cửa sổ và tên thuộc tính dưới đây do QCfile đặt; hai app phải dùng đúng một tên.
 
@@ -8,6 +8,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetPropW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible,
 };
 use windows::core::{PCWSTR, w};
+
+use super::path;
+use crate::model::rules;
+use crate::model::tweak::Value;
+use crate::win::registry::{self, Hive};
 
 /// Cửa sổ ẩn của `qcfile.exe --canh`, phần chạy nền chuyển cửa sổ Explorer sang QCfile.
 pub const WATCHER: PCWSTR = w!("QCfileCanh");
@@ -44,6 +49,32 @@ pub fn is_working(pid: u32) -> bool {
 pub fn is_progress(window: isize, pid: u32) -> bool {
     find(None, PROGRESS).any(|progress| progress.0 as isize == window)
         && find(None, MAIN).any(|main| pid_of(main) == pid)
+}
+
+/// `qcfile.exe` đang chạy, hoặc file mà `Thay Explorer.cmd` của QCfile đã ghi vào registry. QCfile không có
+/// bộ cài nên không có chỗ nào khác để tìm.
+pub fn installed() -> Option<String> {
+    let open = [(None, MAIN), (Some(HWND_MESSAGE), WATCHER)]
+        .into_iter()
+        .flat_map(|(parent, class)| find(parent, class))
+        .filter_map(|window| path::from_process(pid_of(window)));
+    let written = [
+        (r"Software\Microsoft\Windows\CurrentVersion\Run", "QCfile"),
+        (r"Software\Classes\Directory\shell\open\command", ""),
+    ]
+    .into_iter()
+    .filter_map(
+        |(key, name)| match registry::lookup(Hive::CurrentUser, key, name) {
+            Ok(Some(Value::Text(line))) => Some(rules::split_command(&line, |_| false)?.0),
+            _ => None,
+        },
+    );
+    open.chain(written).find(|path| {
+        // App khác cũng có thể ghi vào mục mở thư mục.
+        rules::file_name(path).eq_ignore_ascii_case("qcfile.exe")
+            && std::path::Path::new(path).is_absolute()
+            && std::path::Path::new(path).is_file()
+    })
 }
 
 fn find(parent: Option<HWND>, class: PCWSTR) -> impl Iterator<Item = HWND> {

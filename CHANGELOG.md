@@ -1,5 +1,11 @@
 # Thay đổi
 
+## Chưa phát hành
+- Chuẩn bị cho lúc QCsearch làm giao diện thay Explorer. Khi Explorer vẫn làm giao diện thì các mục dưới đây không đổi gì, trừ câu hỏi lại khi đóng thanh QCsearch.
+- Mục "Khởi động lại Explorer" thành "Khởi động lại thanh QCsearch". Làm xong thì mục này khóa 30 giây, vì thanh tắt 3 lần trong một phút là QCsearch trả lại Explorer.
+- Đóng thanh tác vụ hoặc phần canh của QCsearch: app hỏi lại và nói rõ sẽ mất gì. Kết thúc cả cây tiến trình thì hai chương trình này được giữ lại.
+- "Mở thư mục chứa file" khi không có Explorer: nhờ QCfile mở và chọn sẵn file. QCfile chưa có lệnh đó thì chỉ mở thư mục.
+
 ## 1.3.1
 - Trong nền tối, thực đơn và thanh cuộn cũng tối theo. Phần này dùng hàm Windows không có tài liệu; bản Windows nào thiếu hàm đó thì hai chỗ này vẫn sáng như ở 1.3.0.
 

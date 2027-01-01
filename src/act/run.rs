@@ -1,8 +1,9 @@
 //! Mở chương trình khác.
 
 use std::path::Path;
+use std::time::Duration;
 
-use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE};
+use windows::Win32::Foundation::{ERROR_CANCELLED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
@@ -37,6 +38,18 @@ pub fn command(line: &str, as_admin: bool) -> Result<(), Failure> {
 /// Có thể chờ câu hỏi quyền quản trị nên không được gọi trên luồng giao diện.
 pub fn open(program: &str, arguments: &str, as_admin: bool) -> Result<(), Failure> {
     execute(program, arguments, as_admin, Default::default()).map(|_| ())
+}
+
+/// Chạy rồi chờ thoát, tối đa `time`. `false` là hết giờ mà chưa thoát, hoặc không theo dõi được.
+pub(super) fn wait(program: &str, arguments: &str, time: Duration) -> Result<bool, Failure> {
+    let process = execute(program, arguments, false, SEE_MASK_NOCLOSEPROCESS)?;
+    if process.is_invalid() {
+        return Ok(false);
+    }
+    let process = Handle::new(process);
+    // SAFETY: handle còn mở.
+    let result = unsafe { WaitForSingleObject(process.get(), time.as_millis() as u32) };
+    Ok(result == WAIT_OBJECT_0)
 }
 
 /// Chạy với quyền quản trị rồi chờ xong. Trả về mã thoát.

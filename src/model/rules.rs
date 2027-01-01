@@ -27,6 +27,23 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
 
+/// Bản QCfile đầu tiên nhận `--chon "<đường dẫn>"`. CHƯA XÁC MINH: cú pháp do chủ dự án dự kiến, QCfile
+/// 1.10.0 chưa có. Bản cũ hơn gặp lệnh này thì mở nhầm thư mục khác, nên phải xem phiên bản trước.
+const FIRST_CHOOSING: [u32; 3] = [1, 11, 0];
+
+pub fn can_choose(version: [u32; 3]) -> bool {
+    version >= FIRST_CHOOSING
+}
+
+/// Thư mục chứa file; file ở gốc ổ đĩa thì giữ dấu `\` cuối.
+pub fn folder_of(path: &str) -> Option<&str> {
+    let at = path.rfind('\\')?;
+    match path[..at].ends_with(':') {
+        true => path.get(..=at),
+        false => path.get(..at),
+    }
+}
+
 /// Tách dòng lệnh người dùng gõ thành chương trình và tham số. `exists` cho biết một đường dẫn có thật,
 /// để nhận ra đường dẫn có dấu cách mà không đặt trong ngoặc kép.
 pub fn split_command(line: &str, exists: impl Fn(&str) -> bool) -> Option<(String, String)> {
@@ -71,6 +88,16 @@ mod tests {
         for name in ["notepad.exe", "csrss2.exe", "explorer.exe", ""] {
             assert!(!is_locked(name), "{name}");
         }
+    }
+
+    #[test]
+    fn mo_vi_tri_file() {
+        assert!(!can_choose([1, 10, 0]) && !can_choose([0, 99, 9]));
+        assert!(can_choose([1, 11, 0]) && can_choose([2, 0, 0]));
+        assert_eq!(folder_of(r"C:\Kho ảnh\a, b.exe"), Some(r"C:\Kho ảnh"));
+        assert_eq!(folder_of(r"C:\a.exe"), Some(r"C:\"));
+        assert_eq!(folder_of(r"\\may\kho\a.exe"), Some(r"\\may\kho"));
+        assert_eq!(folder_of("a.exe"), None);
     }
 
     #[test]

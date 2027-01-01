@@ -58,6 +58,7 @@ use settings::Settings;
 use style::{paint, scale, theme};
 
 use crate::model::Key;
+use crate::read::qcsearch;
 use crate::read::worker::{Extras, VIEWS, View, Worker};
 use crate::win::{elevation, startup as timing};
 
@@ -116,6 +117,7 @@ const ID_CLOSE: usize = 105;
 const ID_RUN: usize = 206;
 const ID_ELEVATE: usize = 207;
 const ID_EXPLORER: usize = 208;
+const RESTART_EXPLORER: PCWSTR = w!("Khởi động lại &Explorer...");
 /// Bốn mục về việc thay Task Manager, theo thứ tự của `replace::ITEMS`.
 const ID_REPLACE: usize = 230;
 const ID_REPLACE_END: usize = ID_REPLACE + replace::ITEMS.len();
@@ -197,6 +199,8 @@ thread_local! {
     /// Cài đặt đang dùng và cài đặt đã lưu.
     static SETTINGS: Cell<(Settings, Settings)> =
         const { Cell::new((Settings::new(), Settings::new())) };
+    /// Mục khởi động lại đang mang tên thanh QCsearch.
+    static IS_BAR_ITEM: Cell<bool> = const { Cell::new(false) };
     /// Thực đơn của ba nút. Không gắn vào cửa sổ, nên app phải tự huỷ.
     static MENU: Cell<HMENU> = const { Cell::new(HMENU(std::ptr::null_mut())) };
 }
@@ -754,7 +758,7 @@ fn create_menu() -> Result<HMENU> {
         let add = |menu: HMENU, id: usize, text: PCWSTR| AppendMenuW(menu, MF_STRING, id, text);
         let file = CreatePopupMenu()?;
         add(file, ID_RUN, w!("&Chạy tác vụ mới..."))?;
-        add(file, ID_EXPLORER, w!("Khởi động lại &Explorer..."))?;
+        add(file, ID_EXPLORER, RESTART_EXPLORER)?;
         add(file, ID_ELEVATE, w!("Mở lại với quyền &quản trị"))?;
         if elevation::is_elevated().unwrap_or(false) {
             let _ = EnableMenuItem(file, ID_ELEVATE as u32, MF_GRAYED);
@@ -1168,8 +1172,34 @@ unsafe fn draw_button(info: &NMCUSTOMDRAW, kind: Button, under: u32) -> LRESULT 
     LRESULT(CDRF_SKIPDEFAULT as isize)
 }
 
+/// Mục khởi động lại đổi theo giao diện đang chạy. Lúc Explorer làm giao diện thì không đổi gì.
+fn update_restart_item() {
+    let is_bar = qcsearch::is_shell();
+    if !IS_BAR_ITEM.replace(is_bar) && !is_bar {
+        return;
+    }
+    let (text, state) = match is_bar {
+        true if actions::is_bar_resting() => (actions::RESTART_BAR, MF_GRAYED),
+        true => (actions::RESTART_BAR, MF_ENABLED),
+        false => (RESTART_EXPLORER, MF_ENABLED),
+    };
+    // SAFETY: thực đơn còn sống; chữ là chuỗi tĩnh.
+    let _ = unsafe {
+        ModifyMenuW(
+            MENU.get(),
+            ID_EXPLORER as u32,
+            MF_BYCOMMAND | MF_STRING | state,
+            ID_EXPLORER,
+            text,
+        )
+    };
+}
+
 /// Mở thực đơn ngay dưới nút thứ `index`.
 fn open_menu(controls: Controls, index: usize) {
+    if index == 0 {
+        update_restart_item();
+    }
     let button = controls.menus[index];
     let mut area = RECT::default();
     // SAFETY: cửa sổ, nút và thực đơn còn sống; các biến là biến cục bộ.

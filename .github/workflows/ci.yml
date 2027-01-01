@@ -143,9 +143,22 @@ jobs:
         shell: powershell
         run: ./scripts/thu-thay-task-manager.ps1
 
+  khong-explorer:
+    # Máy riêng, vì bài thử này tắt hẳn Explorer.
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked --release --target $env:TARGET
+      - run: cargo test --locked --no-run --target $env:TARGET
+      - name: Thử khi không có Explorer
+        timeout-minutes: 8
+        shell: powershell
+        run: ./scripts/thu-khong-explorer.ps1
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build, qcfile, thay-task-manager]
+    needs: [test, build, qcfile, thay-task-manager, khong-explorer]
     runs-on: windows-latest
     permissions:
       contents: write
