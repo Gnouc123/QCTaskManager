@@ -155,8 +155,9 @@ try {
     Set-ItemProperty $winlogon -Name AutoRestartShell -Value 0
     Set-ItemProperty $winlogon -Name Shell -Value "$folder\qcshell.exe"
     Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
-    $null = Wait-For 10 { [Ui]::GetShellWindow() -eq $none }
-    Assert "Explorer đã tắt" ([Ui]::GetShellWindow() -eq $none -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) ""
+    # Cửa sổ mất trước, tiến trình thoát hẳn sau một chút.
+    $isGone = Wait-For 10 { [Ui]::GetShellWindow() -eq $none -and -not (Get-Process explorer -ErrorAction SilentlyContinue) }
+    Assert "Explorer đã tắt" $isGone "còn $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count) tiến trình"
 
     Wait-Rested
     $text = Restart-Item
