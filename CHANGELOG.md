@@ -1,5 +1,13 @@
 # Thay đổi
 
+## 1.3.0
+- Giao diện mới: tám tab nằm ở cột trái, nội dung nằm trong khung bo góc, chữ to và thoáng hơn.
+- Tab Tiến trình: số tổng của CPU, RAM, ổ đĩa to và đậm ở đầu cột; ô số tô xanh đậm dần theo mức dùng; dòng dưới chuột được tô nhẹ.
+- Nút Đóng app màu xanh, mờ đi khi chưa chọn app.
+- Nền tối, tự theo cài đặt màu của Windows, đổi được cả khi app đang mở. Trong nền tối, thực đơn và thanh cuộn vẫn là màu sáng.
+- Khi bật chế độ tương phản cao của Windows, app dùng đúng màu của chế độ đó.
+- Tệp, Tùy chọn, Xem giờ là ba nút. Alt+T, Alt+C, Alt+X và F10 vẫn dùng được, nhưng khi một thực đơn đang mở thì phím trái, phải không còn chuyển sang thực đơn bên cạnh.
+
 ## 1.2.1
 - Đóng QCfile lúc Windows đang hiện hộp tiến độ chép file: app báo đúng là QCfile đang làm nốt và sẽ tự thoát, không còn báo nhầm là nó đang chờ bạn trả lời. App cũng không gửi lệnh đóng tới hộp tiến độ, vì đóng hộp đó là dừng việc chép.
 - Bản này gồm mọi thay đổi của 1.2.0. Bản 1.2.0 chưa từng có file để tải.
