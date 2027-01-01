@@ -93,23 +93,32 @@ pub fn track(list: HWND) {
     if HOT.get().0 != list {
         return;
     }
-    let mut info = LVHITTESTINFO::default();
-    // SAFETY: `info` là biến cục bộ.
+    let mut place = POINT::default();
+    // SAFETY: `place` là biến cục bộ.
     unsafe {
-        if GetCursorPos(&mut info.pt).is_ok() {
-            let _ = ScreenToClient(list, &mut info.pt);
+        if GetCursorPos(&mut place).is_ok() {
+            let _ = ScreenToClient(list, &mut place);
         }
     }
-    set_hot(list, info.pt);
+    set_hot(list, place);
 }
 
 fn set_hot(list: HWND, place: POINT) {
-    let mut info = LVHITTESTINFO {
-        pt: place,
-        ..Default::default()
-    };
-    let row = send(list, LVM_HITTEST, 0, &raw mut info as isize);
-    change_hot(list, usize::try_from(row).ok());
+    change_hot(list, row_at(list, place));
+}
+
+/// Tính từ vị trí dòng trên cùng. Không dùng `LVM_HITTEST`: lần hỏi đầu tiên có lúc mất 300 đến 500 ms.
+fn row_at(list: HWND, place: POINT) -> Option<usize> {
+    let top = usize::try_from(send(list, LVM_GETTOPINDEX, 0, 0)).ok()?;
+    let first = row_area(list, top)?;
+    let is_inside = (first.left..first.right).contains(&place.x) && place.y >= first.top;
+    let height = first.bottom - first.top;
+    if !is_inside || height <= 0 {
+        return None;
+    }
+    let row = top + usize::try_from((place.y - first.top) / height).ok()?;
+    let count = usize::try_from(send(list, LVM_GETITEMCOUNT, 0, 0)).ok()?;
+    (row < count).then_some(row)
 }
 
 fn change_hot(list: HWND, row: Option<usize>) {

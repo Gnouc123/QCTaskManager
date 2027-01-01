@@ -25,3 +25,4 @@ jobs:
             ./scripts/tam-cuon.ps1 "target\$env:TARGET\release\qctaskmanager.exe" "Moi $luot"
             Get-Content "$env:TEMP\tam.txt" -ErrorAction SilentlyContinue
           }
+# lần 3
