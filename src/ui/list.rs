@@ -1,12 +1,224 @@
 //! Các lệnh dùng chung cho danh sách ảo.
 
-use windows::Win32::Foundation::{HWND, RECT};
+use std::cell::Cell;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
 use windows::Win32::UI::Controls::*;
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::send;
+use super::style::{gdi, paint, scale, theme};
+use super::{parts, send};
+
+/// Ở 96 DPI.
+const ROW_HEIGHT: i32 = 26;
+
+thread_local! {
+    /// Danh sách và dòng đang ở dưới chuột. Chuột ra khỏi danh sách thì cửa sổ là rỗng.
+    static HOT: Cell<(HWND, Option<usize>)> =
+        const { Cell::new((HWND(std::ptr::null_mut()), None)) };
+}
+
+/// Vẽ một ô đầu cột.
+pub type DrawHead = fn(&NMCUSTOMDRAW);
+
+/// Gắn màu, dòng dưới chuột và đầu cột tự vẽ vào danh sách vừa tạo. `head_height` ở 96 DPI.
+pub fn attach(list: HWND, head_height: i32, draw: DrawHead) {
+    let extended = LVS_EX_FULLROWSELECT as isize;
+    send(
+        list,
+        LVM_SETEXTENDEDLISTVIEWSTYLE,
+        extended as usize,
+        extended,
+    );
+    set_colors(list);
+    let header = HWND(send(list, LVM_GETHEADER, 0, 0) as *mut _);
+    // SAFETY: hai control vừa tạo ở luồng này; hai hàm có đúng chữ ký. Số gửi kèm chỉ được đọc lại
+    // thành đúng kiểu đã gửi.
+    unsafe {
+        let _ = SetWindowSubclass(list, Some(list_proc), 1, draw as usize);
+        let _ = SetWindowSubclass(header, Some(head_proc), 1, head_height as usize);
+    }
+}
+
+pub fn set_colors(list: HWND) {
+    let colors = theme().colors;
+    for (message, color) in [
+        (LVM_SETBKCOLOR, colors.card),
+        (LVM_SETTEXTBKCOLOR, colors.card),
+        (LVM_SETTEXTCOLOR, colors.text),
+    ] {
+        send(list, message, 0, gdi(color).0 as isize);
+    }
+}
+
+/// Bộ ảnh rỗng để dòng cao đúng `ROW_HEIGHT`. Windows cộng thêm vài điểm, nên đặt thử rồi đo lại. Bên gọi
+/// giữ bộ ảnh và huỷ khi danh sách không còn dùng.
+pub fn set_row_height(list: HWND, dpi: i32) -> HIMAGELIST {
+    let wanted = scale(ROW_HEIGHT, dpi);
+    let set = |height| {
+        // SAFETY: không truyền con trỏ.
+        let images = unsafe { ImageList_Create(1, height, ILC_COLOR32, 1, 1) };
+        send(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, images.0);
+        images
+    };
+    let images = set(wanted);
+    // Danh sách trống thì không đo được, nên cho nó tạm một dòng.
+    let is_empty = send(list, LVM_GETITEMCOUNT, 0, 0) == 0;
+    let keep = (LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL) as isize;
+    if is_empty {
+        send(list, LVM_SETITEMCOUNT, 1, keep);
+    }
+    let extra = row_area(list, 0).map_or(0, |area| area.bottom - area.top - wanted);
+    if is_empty {
+        send(list, LVM_SETITEMCOUNT, 0, keep);
+    }
+    if !(1..wanted / 2).contains(&extra) {
+        return images;
+    }
+    let fixed = set(wanted - extra);
+    // SAFETY: danh sách đã nhận bộ ảnh khác.
+    let _ = unsafe { ImageList_Destroy(Some(images)) };
+    fixed
+}
+
+pub fn is_hot(list: HWND, row: usize) -> bool {
+    HOT.get() == (list, Some(row))
+}
+
+/// Tính lại dòng dưới chuột, vì danh sách vừa cuộn hoặc đổi số dòng.
+pub fn track(list: HWND) {
+    if HOT.get().0 != list {
+        return;
+    }
+    let mut info = LVHITTESTINFO::default();
+    // SAFETY: `info` là biến cục bộ.
+    unsafe {
+        if GetCursorPos(&mut info.pt).is_ok() {
+            let _ = ScreenToClient(list, &mut info.pt);
+        }
+    }
+    set_hot(list, info.pt);
+}
+
+fn set_hot(list: HWND, place: POINT) {
+    let mut info = LVHITTESTINFO {
+        pt: place,
+        ..Default::default()
+    };
+    let row = send(list, LVM_HITTEST, 0, &raw mut info as isize);
+    change_hot(list, usize::try_from(row).ok());
+}
+
+fn change_hot(list: HWND, row: Option<usize>) {
+    let (old_list, old) = HOT.replace((list, row));
+    if (old_list, old) == (list, row) {
+        return;
+    }
+    let old = old.filter(|_| old_list == list);
+    for row in [old, row].into_iter().flatten() {
+        if let Some(area) = row_area(list, row) {
+            invalidate(list, area);
+        }
+    }
+}
+
+/// Đứng trước danh sách: theo dõi chuột, và vẽ đầu cột vì đầu cột báo cho danh sách chứ không báo cho
+/// cửa sổ chính.
+unsafe extern "system" fn list_proc(
+    list: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    data: usize,
+) -> LRESULT {
+    // SAFETY: Windows gọi hàm này với danh sách còn sống; `lparam` của từng thông điệp trỏ tới đúng cấu
+    // trúc trong tài liệu; `data` là con trỏ hàm do `attach` gửi.
+    unsafe {
+        match message {
+            WM_NOTIFY if (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW => {
+                let info = &*(lparam.0 as *const NMCUSTOMDRAW);
+                let draw = std::mem::transmute::<usize, DrawHead>(data);
+                return LRESULT(custom_head(info, draw) as isize);
+            }
+            WM_MOUSEMOVE => {
+                parts::watch_leave(list);
+                let place = POINT {
+                    x: i32::from(lparam.0 as i16),
+                    y: i32::from((lparam.0 >> 16) as i16),
+                };
+                set_hot(list, place);
+            }
+            WM_MOUSELEAVE => {
+                change_hot(list, None);
+                HOT.set((HWND::default(), None));
+            }
+            _ => {}
+        }
+        let result = DefSubclassProc(list, message, wparam, lparam);
+        if matches!(
+            message,
+            WM_MOUSEWHEEL | WM_VSCROLL | WM_KEYDOWN | LVM_ENSUREVISIBLE
+        ) {
+            track(list);
+        }
+        result
+    }
+}
+
+unsafe fn custom_head(info: &NMCUSTOMDRAW, draw: DrawHead) -> u32 {
+    match info.dwDrawStage {
+        CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT,
+        CDDS_ITEMPREPAINT => {
+            draw(info);
+            CDRF_SKIPDEFAULT
+        }
+        CDDS_POSTPAINT => {
+            // Phần trống bên phải cột cuối.
+            let header = info.hdr.hwndFrom;
+            let mut area = RECT::default();
+            let mut last = RECT::default();
+            let theme = theme();
+            // SAFETY: đầu cột đang gửi thông báo nên còn sống; các khung là biến cục bộ.
+            unsafe {
+                let _ = GetClientRect(header, &mut area);
+                let count = send(header, HDM_GETITEMCOUNT, 0, 0).max(1) as usize;
+                send(header, HDM_GETITEMRECT, count - 1, &raw mut last as isize);
+                area.left = last.right;
+                paint(info.hdc, area, theme.colors.card, |canvas| {
+                    parts::head_line(canvas, area, &theme.colors, theme.dpi);
+                });
+            }
+            CDRF_DODEFAULT
+        }
+        _ => CDRF_DODEFAULT,
+    }
+}
+
+/// Đứng trước đầu cột: đặt chiều cao, và không tô nền trước khi vẽ để không nháy.
+unsafe extern "system" fn head_proc(
+    header: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _: usize,
+    height: usize,
+) -> LRESULT {
+    if message == WM_ERASEBKGND {
+        return LRESULT(1);
+    }
+    // SAFETY: Windows gọi hàm này với đầu cột còn sống; `HDM_LAYOUT` luôn kèm HDLAYOUT.
+    unsafe {
+        let result = DefSubclassProc(header, message, wparam, lparam);
+        if message == HDM_LAYOUT {
+            parts::set_head_height(lparam, scale(height as i32, theme().dpi));
+        }
+        result
+    }
+}
 
 pub fn style() -> WINDOW_STYLE {
     let list = LVS_REPORT | LVS_OWNERDATA | LVS_SINGLESEL | LVS_SHOWSELALWAYS;

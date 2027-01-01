@@ -7,6 +7,7 @@ mod dialogs;
 mod draw;
 mod list;
 mod page;
+mod parts;
 mod performance;
 mod process_details;
 mod processes;
@@ -15,6 +16,7 @@ mod services;
 mod settings;
 mod slow;
 mod startup;
+mod style;
 mod table;
 mod users;
 
@@ -45,6 +47,7 @@ pub use replace::uninstall;
 
 use processes::Selection;
 use settings::Settings;
+use style::scale;
 
 use crate::model::Key;
 use crate::read::worker::{Extras, VIEWS, View, Worker};
@@ -630,10 +633,6 @@ fn show_message(text: &str, icon: MESSAGEBOX_STYLE) {
     }
 }
 
-fn scale(value: i32, dpi: i32) -> i32 {
-    value * dpi / BASE_DPI
-}
-
 /// Icon trong file exe (`build.rs` đặt mã 1), đúng cỡ theo màn hình.
 fn app_icon(instance: HINSTANCE, metric: SYSTEM_METRICS_INDEX) -> HICON {
     // Quy ước MAKEINTRESOURCE: mã tài nguyên được truyền dưới dạng con trỏ.
@@ -1158,16 +1157,5 @@ extern "system" fn window_proc(
             }
             _ => DefWindowProcW(window, message, wparam, lparam),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::scale;
-
-    #[test]
-    fn doi_kich_thuoc_theo_dpi() {
-        assert_eq!(scale(800, 96), 800);
-        assert_eq!(scale(800, 144), 1200);
     }
 }
