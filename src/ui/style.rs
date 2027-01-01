@@ -146,21 +146,13 @@ pub fn mix(under: u32, over: u32, alpha: u32) -> u32 {
     part(16) | part(8) | part(0)
 }
 
-/// Góc nào được bo.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Round {
-    All,
-    /// Tab: chỉ hai góc trên.
-    Top,
-}
-
 /// Phần của điểm ảnh nằm trong ô bo góc, từ 0 đến 255.
-fn covered(area: &RECT, radius: i32, round: Round, x: i32, y: i32) -> u32 {
+fn covered(area: &RECT, radius: i32, x: i32, y: i32) -> u32 {
     if x < area.left || x >= area.right || y < area.top || y >= area.bottom {
         return 0;
     }
     let near_x = x < area.left + radius || x >= area.right - radius;
-    let near_y = y < area.top + radius || (round == Round::All && y >= area.bottom - radius);
+    let near_y = y < area.top + radius || y >= area.bottom - radius;
     if !near_x || !near_y {
         return 255;
     }
@@ -177,7 +169,7 @@ fn covered(area: &RECT, radius: i32, round: Round, x: i32, y: i32) -> u32 {
 }
 
 /// Tô ô bo góc lên mảng điểm ảnh rộng `width`.
-pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, round: Round, color: u32) {
+pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, color: u32) {
     let height = pixels.len() as i32 / width.max(1);
     let (left, right) = (area.left.max(0), area.right.min(width));
     if left >= right {
@@ -185,7 +177,7 @@ pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, round: Ro
     }
     for y in area.top.max(0)..area.bottom.min(height) {
         let line = &mut pixels[(y * width) as usize..][..width as usize];
-        let is_corner = y < area.top + radius || (round == Round::All && y >= area.bottom - radius);
+        let is_corner = y < area.top + radius || y >= area.bottom - radius;
         // Phần giữa tô thẳng; chỉ hai đầu của hàng có góc mới phải tính.
         let (from, to) = match is_corner {
             true => (
@@ -199,11 +191,7 @@ pub fn cover(pixels: &mut [u32], width: i32, area: &RECT, radius: i32, round: Ro
         }
         for x in (left..from).chain(to.max(from)..right) {
             let pixel = &mut line[x as usize];
-            *pixel = mix(
-                *pixel & 0xFF_FFFF,
-                color,
-                covered(area, radius, round, x, y),
-            );
+            *pixel = mix(*pixel & 0xFF_FFFF, color, covered(area, radius, x, y));
         }
     }
 }
@@ -334,33 +322,26 @@ impl Canvas<'_> {
     }
 
     /// Ô bo góc, mép mịn. Phần nằm ngoài vùng đang vẽ bị cắt, nên vẽ từng ô của một dòng vẫn liền.
-    pub fn round(&self, area: RECT, radius: i32, round: Round, color: u32) {
+    pub fn round(&self, area: RECT, radius: i32, color: u32) {
         let sheet = self.sheet;
         // SAFETY: GdiFlush để các lệnh vẽ trước đã xong; vùng nhớ dài đúng `width * height`.
         let pixels = unsafe {
             let _ = GdiFlush();
             std::slice::from_raw_parts_mut(sheet.pixels, (sheet.width * sheet.height) as usize)
         };
-        cover(
-            pixels,
-            sheet.width,
-            &self.inside(area),
-            radius,
-            round,
-            color,
-        );
+        cover(pixels, sheet.width, &self.inside(area), radius, color);
     }
 
     /// Ô bo góc có viền một điểm.
     pub fn bordered(&self, area: RECT, radius: i32, rim: u32, inside: u32, thickness: i32) {
-        self.round(area, radius, Round::All, rim);
+        self.round(area, radius, rim);
         let inner = RECT {
             left: area.left + thickness,
             top: area.top + thickness,
             right: area.right - thickness,
             bottom: area.bottom - thickness,
         };
-        self.round(inner, radius - thickness, Round::All, inside);
+        self.round(inner, radius - thickness, inside);
     }
 
     pub fn text(&self, text: &str, area: RECT, font: HFONT, color: u32, format: DRAW_TEXT_FORMAT) {
@@ -494,8 +475,10 @@ pub struct Fonts {
     /// Chữ phụ, 12.
     pub small: HFONT,
     pub small_strong: HFONT,
-    /// Số tổng ở đầu cột, 15.
+    /// Số tổng ở đầu cột và chữ to trong trang, 15.
     pub figure: HFONT,
+    /// Tên mục đang xem ở tab Hiệu năng, 19.
+    pub title: HFONT,
     /// Ký hiệu 16, 14 (kính lúp trong ô tìm) và 10.
     pub symbol: HFONT,
     pub symbol_medium: HFONT,
@@ -514,6 +497,7 @@ impl Fonts {
             small: text(12, 400),
             small_strong: text(12, SEMIBOLD),
             figure: text(15, SEMIBOLD),
+            title: text(19, SEMIBOLD),
             symbol: symbol(16),
             symbol_medium: symbol(14),
             symbol_small: symbol(10),
@@ -529,6 +513,7 @@ impl Drop for Fonts {
             self.small,
             self.small_strong,
             self.figure,
+            self.title,
             self.symbol,
             self.symbol_medium,
             self.symbol_small,
@@ -590,34 +575,28 @@ mod tests {
 
     #[test]
     fn goc_trong_suot_giua_dac() {
-        assert_eq!(covered(&BOX, 6, Round::All, 0, 0), 0);
-        assert_eq!(covered(&BOX, 6, Round::All, 10, 6), 255);
-        assert!((1..255).contains(&covered(&BOX, 6, Round::All, 1, 2)));
+        assert_eq!(covered(&BOX, 6, 0, 0), 0);
+        assert_eq!(covered(&BOX, 6, 10, 6), 255);
+        assert!((1..255).contains(&covered(&BOX, 6, 1, 2)));
     }
 
     #[test]
     fn bon_goc_doi_xung() {
         for y in 0..12 {
             for x in 0..20 {
-                let here = covered(&BOX, 6, Round::All, x, y);
-                assert_eq!(here, covered(&BOX, 6, Round::All, 19 - x, y));
-                assert_eq!(here, covered(&BOX, 6, Round::All, x, 11 - y));
+                let here = covered(&BOX, 6, x, y);
+                assert_eq!(here, covered(&BOX, 6, 19 - x, y));
+                assert_eq!(here, covered(&BOX, 6, x, 11 - y));
             }
         }
     }
 
     #[test]
-    fn tab_chi_bo_hai_goc_tren() {
-        assert_eq!(covered(&BOX, 6, Round::Top, 0, 0), 0);
-        assert_eq!(covered(&BOX, 6, Round::Top, 0, 11), 255);
-    }
-
-    #[test]
     fn ve_tung_phan_giong_ve_ca_o() {
         let mut whole = vec![0xFFFFFF; 20 * 12];
-        cover(&mut whole, 20, &BOX, 6, Round::All, 0x1763B6);
+        cover(&mut whole, 20, &BOX, 6, 0x1763B6);
         let mut left = vec![0xFFFFFF; 10 * 12];
-        cover(&mut left, 10, &BOX, 6, Round::All, 0x1763B6);
+        cover(&mut left, 10, &BOX, 6, 0x1763B6);
         for y in 0..12 {
             assert_eq!(whole[y * 20..y * 20 + 10], left[y * 10..y * 10 + 10]);
         }

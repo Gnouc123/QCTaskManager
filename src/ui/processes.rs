@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT};
@@ -15,7 +16,7 @@ use super::details::{Detail, Details, Request};
 use super::draw::{COLUMNS, Cells, Layout};
 use super::list as rows;
 use super::parts::{self, Arrow};
-use super::style::{scale, set_dpi, theme};
+use super::style::{Theme, scale, set_dpi, theme};
 use super::{
     Controls, actions, boost, nav, performance, process_details, send, services, slow, startup,
     table, users,
@@ -187,7 +188,7 @@ pub fn start(
     // Không dùng LVS_EX_DOUBLEBUFFER: khi đó danh sách vẽ vào ảnh đệm nên không biết ô nào thật sự
     // phải vẽ lại, và mỗi nhịp sẽ vẽ hết các dòng đang thấy.
     rows::attach(controls.list, HEAD_HEIGHT, draw_head);
-    apply_dpi(dpi);
+    drop(apply_dpi(dpi));
     set_columns(extras);
     Ok(())
 }
@@ -259,11 +260,11 @@ pub fn stop() {
     drop(STATE.take());
 }
 
-/// Đặt lại phông, icon và độ rộng cột theo DPI của màn hình.
-pub fn apply_dpi(dpi: i32) {
-    // Giữ bộ phông cũ tới khi mọi control đã nhận phông mới.
-    let _old = set_dpi(dpi);
-    let Some(controls) = controls() else { return };
+/// Đặt lại phông, icon và độ rộng cột theo DPI của màn hình. Bên gọi giữ bộ phông cũ được trả về tới khi
+/// mọi control đã nhận phông mới.
+pub fn apply_dpi(dpi: i32) -> Option<Rc<Theme>> {
+    let old = set_dpi(dpi);
+    let controls = controls()?;
     let layout = Layout::new(dpi);
     let size = layout.icon_size;
     // SAFETY: không truyền con trỏ; bộ ảnh được `State` giữ và huỷ.
@@ -307,6 +308,7 @@ pub fn apply_dpi(dpi: i32) {
             let _ = ImageList_Destroy(Some(spacer));
         }
     }
+    old
 }
 
 /// Cho cột tên chiếm phần còn trống.

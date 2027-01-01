@@ -2,45 +2,23 @@
 //!
 //! Dùng ô chữ và nút có sẵn của Windows để trình đọc màn hình và phím Tab đi qua được.
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
-use windows::Win32::UI::Controls::SetScrollInfo;
+use windows::Win32::UI::Controls::{NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, SetScrollInfo};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use super::{create_child, message_font, scale, scaled_message_font, send};
+use super::parts::Button;
+use super::style::{answer, fill, scale, theme};
+use super::{create_child, draw_button, send};
 
 /// Kích thước ở 96 DPI.
 pub const PADDING: i32 = 16;
 pub const GAP: i32 = 4;
 pub const BUTTON_HEIGHT: i32 = 26;
 const LINE: i32 = 40;
-
-pub struct Fonts {
-    pub normal: HFONT,
-    pub big: HFONT,
-}
-
-impl Fonts {
-    pub fn new(dpi: i32) -> Self {
-        Self {
-            normal: message_font(dpi),
-            big: scaled_message_font(dpi, 1.25),
-        }
-    }
-}
-
-impl Drop for Fonts {
-    fn drop(&mut self) {
-        // SAFETY: hai phông do ta tạo; các ô dùng chúng đã nhận phông khác hoặc đang bị huỷ.
-        unsafe {
-            let _ = DeleteObject(self.normal.into());
-            let _ = DeleteObject(self.big.into());
-        }
-    }
-}
 
 pub fn create(
     parent: HWND,
@@ -56,8 +34,6 @@ pub fn create(
             lpfnWndProc: window_proc,
             hInstance: GetModuleHandleW(None)?.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
-            // Theo tài liệu của WNDCLASSEXW: màu hệ thống phải cộng thêm 1.
-            hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _),
             lpszClassName: class,
             ..Default::default()
         };
@@ -286,11 +262,20 @@ pub fn handle(
     unsafe {
         match message {
             WM_SIZE => scroll(&|now| now),
-            WM_CTLCOLORSTATIC => {
-                let dc = HDC(wparam.0 as *mut _);
-                SetTextColor(dc, COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
-                SetBkColor(dc, COLORREF(GetSysColor(COLOR_WINDOW)));
-                return LRESULT(GetSysColorBrush(COLOR_WINDOW).0 as isize);
+            WM_ERASEBKGND => {
+                let mut area = RECT::default();
+                let _ = GetClientRect(window, &mut area);
+                fill(HDC(wparam.0 as *mut _), area, theme().colors.card);
+                return LRESULT(1);
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+                let theme = theme();
+                let (ink, back) = (theme.colors.text, theme.colors.card);
+                return answer(HDC(wparam.0 as *mut _), ink, back);
+            }
+            WM_NOTIFY if (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW => {
+                let info = &*(lparam.0 as *const NMCUSTOMDRAW);
+                return draw_button(info, Button::Bordered, theme().colors.card);
             }
             WM_MOUSEWHEEL => {
                 let is_up = ((wparam.0 >> 16) as i16) > 0;

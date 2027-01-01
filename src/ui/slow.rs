@@ -7,7 +7,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
 
-use super::page::{self, Fonts, GAP, Layout, PADDING};
+use super::page::{self, GAP, Layout, PADDING};
+use super::style::theme;
 use super::{boost, processes};
 use crate::model::diagnose::{Finding, Report};
 use crate::model::performance::uptime;
@@ -31,7 +32,6 @@ struct Block {
 struct Pane {
     window: HWND,
     dpi: i32,
-    fonts: Fonts,
     heading: HWND,
     blocks: [Block; BLOCKS],
     /// Nhắc các mục giảm bảo mật đang bật ở tab Tăng tốc, và nút hoàn tác chúng.
@@ -64,7 +64,6 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> Result<HWND> {
     let pane = Pane {
         window,
         dpi,
-        fonts: Fonts::new(dpi),
         heading: page::label(window)?,
         blocks: [block(0)?, block(1)?, block(2)?, block(3)?],
         risk: page::label(window)?,
@@ -80,26 +79,24 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> Result<HWND> {
 }
 
 pub fn stop() {
-    drop(PANE.take());
+    PANE.set(None);
 }
 
 /// Tab chưa được mở lần nào thì không làm gì.
 pub fn apply_dpi(dpi: i32) {
-    let Some((old, normal, big, controls)) = with(|pane| {
+    let Some((titles, others)) = with(|pane| {
         pane.dpi = dpi;
-        let old = std::mem::replace(&mut pane.fonts, Fonts::new(dpi));
-        (old, pane.fonts.normal, pane.fonts.big, controls(pane))
+        controls(pane)
     }) else {
         return;
     };
-    let (titles, others) = controls;
+    let theme = theme();
     for control in titles {
-        page::set_font(control, big);
+        page::set_font(control, theme.fonts.figure);
     }
     for control in others {
-        page::set_font(control, normal);
+        page::set_font(control, theme.fonts.normal);
     }
-    drop(old);
     arrange();
 }
 
@@ -190,12 +187,10 @@ fn arrange() {
 
 /// Sắp lại trang và cuộn tới chỗ mới tính từ chỗ đang cuộn.
 fn arrange_at(place: impl Fn(i32) -> i32) {
-    let Some((window, dpi, normal, big, shown, report, risk, scrolled, all)) = with(|pane| {
+    let Some((window, dpi, shown, report, risk, scrolled, all)) = with(|pane| {
         (
             pane.window,
             pane.dpi,
-            pane.fonts.normal,
-            pane.fonts.big,
             (pane.heading, pane.blocks, pane.risk, pane.undo, pane.footer),
             pane.report.clone(),
             pane.risk_text.clone(),
@@ -210,6 +205,8 @@ fn arrange_at(place: impl Fn(i32) -> i32) {
     };
     let (heading_label, blocks, risk_label, undo, footer_label) = shown;
     let report = report.as_ref();
+    let theme = theme();
+    let (normal, big) = (theme.fonts.normal, theme.fonts.figure);
     let width = layout.width();
     let left = width - layout.size(BUTTON_WIDTH + PADDING);
     layout.text(heading_label, heading(report).to_owned(), big, width);

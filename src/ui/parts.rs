@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 
-use super::style::{Canvas, Colors, Fonts, Round, paint, scale};
+use super::style::{Canvas, Colors, Fonts, paint, scale};
 
 /// Dòng, mục cột trái đang ở trạng thái nào.
 #[derive(Clone, Copy, Default)]
@@ -39,7 +39,7 @@ fn row_back(canvas: &Canvas, area: RECT, state: State, colors: &Colors, under: u
     if state.has_ring && state.is_active {
         canvas.bordered(area, radius, colors.accent, back, scale(1, dpi));
     } else if back != under {
-        canvas.round(area, radius, Round::All, back);
+        canvas.round(area, radius, back);
     }
 }
 
@@ -107,7 +107,7 @@ pub unsafe fn button(
                         true => colors.line,
                         false => pick(colors.accent, colors.accent_hover, colors.accent_pressed),
                     };
-                    canvas.round(area, radius, Round::All, back);
+                    canvas.round(area, radius, back);
                     if has_focus {
                         let ring = inset(area, one);
                         canvas.bordered(ring, radius - one, colors.on_accent, back, one);
@@ -129,7 +129,7 @@ pub unsafe fn button(
                     if has_focus {
                         canvas.bordered(area, radius, colors.accent, back, one);
                     } else if back != under {
-                        canvas.round(area, radius, Round::All, back);
+                        canvas.round(area, radius, back);
                     }
                     colors.text
                 }
@@ -407,7 +407,7 @@ pub unsafe fn process_row(
                         right: cell.right - px(3),
                         bottom: cell.top + px(24),
                     };
-                    canvas.round(pill, px(5), Round::All, colors.heat[level]);
+                    canvas.round(pill, px(5), colors.heat[level]);
                 }
                 let words = RECT {
                     left: cell.left + px(9),

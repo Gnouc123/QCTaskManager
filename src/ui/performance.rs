@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -11,8 +11,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use super::draw::{SELECTED, fill, rgb};
-use super::{actions, list, message_font, processes, scale};
+use super::style::{self, Colors, fill, gdi, mix, scale, theme};
+use super::{actions, list, processes};
 use crate::model::performance::{self, Chart, Engines, History, Id, Item, Sample, Unit, WINDOW};
 use crate::model::text;
 use crate::read::performance::Focus;
@@ -36,8 +36,6 @@ const GRID_ROWS: i32 = 4;
 struct Pane {
     window: HWND,
     dpi: i32,
-    font: HFONT,
-    big_font: HFONT,
     items: Vec<Item>,
     history: History,
     engines: Engines,
@@ -49,16 +47,6 @@ struct Pane {
     is_stale: bool,
     /// Chữ cho trình đọc màn hình.
     spoken: String,
-}
-
-impl Drop for Pane {
-    fn drop(&mut self) {
-        // SAFETY: hai phông do ta tạo và không còn được chọn vào vùng vẽ nào.
-        unsafe {
-            let _ = DeleteObject(self.font.into());
-            let _ = DeleteObject(self.big_font.into());
-        }
-    }
 }
 
 thread_local! {
@@ -87,8 +75,6 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> Result<HWND> {
     PANE.set(Some(Pane {
         window,
         dpi,
-        font: HFONT::default(),
-        big_font: HFONT::default(),
         items: Vec::new(),
         history: History::default(),
         engines: Engines::default(),
@@ -103,22 +89,11 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> Result<HWND> {
 }
 
 pub fn stop() {
-    drop(PANE.take());
+    PANE.set(None);
 }
 
 pub fn apply_dpi(dpi: i32) {
-    let mut fonts = (message_font(dpi), super::scaled_message_font(dpi, 1.6));
-    with(|pane| {
-        pane.dpi = dpi;
-        std::mem::swap(&mut pane.font, &mut fonts.0);
-        std::mem::swap(&mut pane.big_font, &mut fonts.1);
-    });
-    for font in [fonts.0, fonts.1] {
-        if !font.is_invalid() {
-            // SAFETY: phông cũ do ta tạo và không còn được dùng.
-            let _ = unsafe { DeleteObject(font.into()) };
-        }
-    }
+    with(|pane| pane.dpi = dpi);
     redraw();
 }
 
@@ -381,23 +356,33 @@ fn paint(window: HWND) {
     }
 }
 
-fn color(id: Id) -> COLORREF {
+fn color(id: Id) -> u32 {
     match id {
-        Id::Cpu => rgb(0x1F, 0x6F, 0xB5),
-        Id::Memory => rgb(0x7A, 0x3F, 0xA0),
-        Id::Disk(_) => rgb(0x3C, 0x8D, 0x2F),
-        Id::Network(_) => rgb(0xA8, 0x56, 0x1B),
-        Id::Gpu => rgb(0x1B, 0x84, 0x84),
+        Id::Cpu => 0x1F6FB5,
+        Id::Memory => 0x7A3FA0,
+        Id::Disk(_) => 0x3C8D2F,
+        Id::Network(_) => 0xA8561B,
+        Id::Gpu => 0x1B8484,
     }
 }
 
-/// Pha `ink` vào nền, `share` phần trăm.
-fn mix(ink: COLORREF, back: COLORREF, share: u32) -> COLORREF {
-    let part = |shift: u32| {
-        let (ink, back) = (ink.0 >> shift & 0xFF, back.0 >> shift & 0xFF);
-        ((ink * share + back * (100 - share)) / 100) << shift
-    };
-    COLORREF(part(0) | part(8) | part(16))
+/// Một mục ở cột trái đang chọn.
+///
+/// # Safety
+/// `dc` phải còn dùng được trong lúc gọi.
+unsafe fn selected_entry(dc: HDC, area: RECT, colors: &Colors, dpi: i32, has_focus: bool) {
+    let radius = scale(6, dpi);
+    // SAFETY: theo điều kiện của hàm.
+    unsafe {
+        style::paint(dc, area, colors.card, |canvas| {
+            if has_focus {
+                let (rim, back) = (colors.accent, colors.selected);
+                canvas.bordered(area, radius, rim, back, scale(1, dpi));
+            } else {
+                canvas.round(area, radius, colors.selected);
+            }
+        });
+    }
 }
 
 /// Trả về dòng tên của từng biểu đồ bộ phận card đồ họa.
@@ -408,14 +393,15 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
     let mut heads = Vec::new();
     let size = |value| scale(value, pane.dpi);
     let padding = size(PADDING);
-    // SAFETY: `dc` còn dùng được theo điều kiện của hàm; hai phông do `pane` giữ.
+    // SAFETY: `dc` còn dùng được theo điều kiện của hàm; phông do `theme` giữ.
     unsafe {
-        let back = COLORREF(GetSysColor(COLOR_WINDOW));
-        let ink = COLORREF(GetSysColor(COLOR_WINDOWTEXT));
-        fill(dc, area, back);
+        let theme = theme();
+        let (colors, fonts) = (&theme.colors, &theme.fonts);
+        let ink = gdi(colors.text);
+        fill(dc, area, colors.card);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, ink);
-        SelectObject(dc, pane.font.into());
+        SelectObject(dc, fonts.normal.into());
         let side = size(SIDE_WIDTH).min(area.right / 2);
         for (row, item) in pane.items.iter().skip(pane.scrolled).enumerate() {
             let top = row as i32 * size(ENTRY_HEIGHT);
@@ -430,8 +416,8 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
             };
             let is_selected = item.id == pane.selected;
             if is_selected {
-                fill(dc, entry, SELECTED);
-                SetTextColor(dc, COLORREF(0));
+                selected_entry(dc, entry, colors, pane.dpi, has_focus);
+                SetTextColor(dc, gdi(colors.ink(colors.text, true)));
             }
             let mini = RECT {
                 left: padding,
@@ -461,16 +447,13 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
                 DrawTextW(dc, &mut units, &mut brief, format);
             }
             SetTextColor(dc, ink);
-            if is_selected && has_focus {
-                let _ = DrawFocusRect(dc, &entry);
-            }
         }
         let edge = RECT {
-            left: side,
-            right: side + 1,
+            left: side + padding / 2,
+            right: side + padding / 2 + size(1),
             ..area
         };
-        fill(dc, edge, mix(ink, back, 20));
+        fill(dc, edge, colors.line);
         let Some(item) = pane.items.iter().find(|item| item.id == pane.selected) else {
             return heads;
         };
@@ -484,14 +467,14 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
             return heads;
         }
         // Tên mục và tên thiết bị.
-        SelectObject(dc, pane.big_font.into());
+        SelectObject(dc, fonts.title.into());
         let head = RECT {
             bottom: main.top + size(HEAD_HEIGHT),
             ..main
         };
         text_in(dc, &item.title, head, DT_LEFT);
         let taken = width_of(dc, &item.title) + padding * 2;
-        SelectObject(dc, pane.font.into());
+        SelectObject(dc, fonts.normal.into());
         let device = RECT {
             left: (head.left + taken).min(head.right),
             ..head
@@ -551,7 +534,6 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
             chart_with_labels(dc, area, pane, item.id, index, chart, None);
         }
         let figures_top = figures_top.max(head.bottom + count * height);
-        let faint = mix(ink, back, 65);
         for (index, (name, value)) in item.figures.iter().enumerate() {
             let (column, row) = (index as i32 % columns, index as i32 / columns);
             let left = main.left + column * size(FIGURE_WIDTH);
@@ -562,7 +544,7 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
                 right: left + size(FIGURE_WIDTH) - padding,
                 bottom: top + (line + 1) * size(LINE_HEIGHT),
             };
-            SetTextColor(dc, faint);
+            SetTextColor(dc, gdi(colors.dim));
             text_in(dc, name, cell(0), DT_LEFT);
             SetTextColor(dc, ink);
             text_in(dc, value, cell(1), DT_LEFT);
@@ -680,8 +662,8 @@ unsafe fn plot(
     // vùng cắt được trả lại ở cuối.
     unsafe {
         let saved = SaveDC(dc);
-        let back = COLORREF(GetSysColor(COLOR_WINDOW));
-        fill(dc, area, back);
+        let colors = theme().colors;
+        fill(dc, area, colors.card);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
         SelectObject(dc, GetStockObject(DC_PEN));
         SelectObject(dc, GetStockObject(DC_BRUSH));
@@ -696,7 +678,7 @@ unsafe fn plot(
             })
             .collect();
         // Tô phần dưới đường đầu tiên.
-        let light = mix(ink, back, 15);
+        let light = gdi(mix(colors.card, ink, 38));
         SetDCPenColor(dc, light);
         SetDCBrushColor(dc, light);
         for segment in segments.iter().take(1).flatten() {
@@ -714,7 +696,7 @@ unsafe fn plot(
             }
         }
         if has_grid {
-            SetDCPenColor(dc, mix(ink, back, 25));
+            SetDCPenColor(dc, gdi(colors.line));
             for column in 1..GRID_COLUMNS {
                 let x = area.left + width * column / GRID_COLUMNS;
                 line(&[POINT { x, y: area.top }, POINT { x, y: area.bottom }]);
@@ -724,6 +706,7 @@ unsafe fn plot(
                 line(&[POINT { x: area.left, y }, POINT { x: area.right, y }]);
             }
         }
+        let ink = gdi(ink);
         SetDCPenColor(dc, ink);
         for (index, segments) in segments.iter().enumerate() {
             // Đường thứ hai là nét đứt, để không phải phân biệt bằng màu.
@@ -784,8 +767,6 @@ mod tests {
         let mut pane = Pane {
             window: HWND::default(),
             dpi: 96,
-            font: message_font(96),
-            big_font: super::super::scaled_message_font(96, 1.6),
             items: Vec::new(),
             history: History::default(),
             engines: Engines::default(),
@@ -832,7 +813,10 @@ mod tests {
             let _ = RestoreDC(dc, saved);
             // Góc trái dưới của mỗi biểu đồ phải có viền màu của mục.
             for head in &heads {
-                assert_eq!(GetPixel(dc, head.left, head.bottom + 5), color(Id::Gpu));
+                assert_eq!(
+                    GetPixel(dc, head.left, head.bottom + 5),
+                    gdi(color(Id::Gpu))
+                );
             }
             SelectObject(dc, old);
             let _ = DeleteObject(bitmap.into());

@@ -29,8 +29,7 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontIndirectW, EndPaint, HDC, HFONT, InvalidateRect, PAINTSTRUCT,
-    UpdateWindow,
+    BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, UpdateWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::{
@@ -41,7 +40,7 @@ use windows::Win32::UI::Controls::{
     ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, NM_CUSTOMDRAW, NMCUSTOMDRAW,
     NMHDR, WC_LISTVIEWW,
 };
-use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, SystemParametersInfoForDpi};
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_DELETE, VK_F5, VK_F10, VK_SHIFT, VK_TAB,
 };
@@ -1139,31 +1138,6 @@ fn send(window: HWND, message: u32, wparam: usize, lparam: isize) -> isize {
     unsafe { SendMessageW(window, message, Some(WPARAM(wparam)), Some(LPARAM(lparam))).0 }
 }
 
-/// Phông chữ của hộp thoại Windows theo DPI. Bên gọi phải tự huỷ.
-fn message_font(dpi: i32) -> HFONT {
-    scaled_message_font(dpi, 1.0)
-}
-
-fn scaled_message_font(dpi: i32, ratio: f64) -> HFONT {
-    let mut metrics = NONCLIENTMETRICSW {
-        cbSize: size_of::<NONCLIENTMETRICSW>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: `metrics` đã khai báo đúng kích thước.
-    unsafe {
-        let _ = SystemParametersInfoForDpi(
-            SPI_GETNONCLIENTMETRICS.0,
-            metrics.cbSize,
-            Some((&raw mut metrics).cast()),
-            0,
-            dpi as u32,
-        );
-        let height = &mut metrics.lfMessageFont.lfHeight;
-        *height = (f64::from(*height) * ratio).round() as i32;
-        CreateFontIndirectW(&metrics.lfMessageFont)
-    }
-}
-
 fn command(window: HWND, id: usize) {
     // SAFETY: cửa sổ và thực đơn của nó còn sống.
     unsafe {
@@ -1400,7 +1374,8 @@ extern "system" fn window_proc(
             WM_DPICHANGED => {
                 let area = &*(lparam.0 as *const RECT);
                 let dpi = (wparam.0 & 0xFFFF) as i32;
-                processes::apply_dpi(dpi);
+                // Giữ phông cũ tới khi mọi tab đã nhận phông mới.
+                let _old = processes::apply_dpi(dpi);
                 process_details::apply_dpi(dpi);
                 table::apply_dpi(&startup::TABLE, dpi);
                 table::apply_dpi(&users::TABLE, dpi);
