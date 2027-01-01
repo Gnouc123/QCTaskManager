@@ -2,21 +2,24 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, DeleteObject, HFONT, InvalidateRect};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, VK_LEFT, VK_RIGHT, VK_SPACE};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PWSTR, Result};
 
 use super::details::{Detail, Details, Request};
-use super::draw::{self, Arrow, COLUMNS, Cells, Layout, Mark};
+use super::draw::{COLUMNS, Cells, Layout};
 use super::list as rows;
+use super::parts::{self, Arrow};
+use super::style::{Theme, scale, set_dpi, theme};
 use super::{
-    Controls, actions, boost, message_font, performance, process_details, scale, send, services,
-    slow, startup, table, users,
+    Controls, actions, boost, nav, performance, process_details, send, services, slow, startup,
+    table, users,
 };
 use crate::act::Target;
 use crate::model::Key;
@@ -33,13 +36,14 @@ fn column_width(column: Column) -> i32 {
         Column::Name => MIN_NAME_WIDTH,
         Column::Cpu => 90,
         Column::Memory => 100,
-        Column::Transfer => 170,
+        Column::Transfer => 130,
         Column::Network => 110,
         Column::Gpu => 110,
     }
 }
 const MIN_NAME_WIDTH: i32 = 160;
-const ROW_HEIGHT: i32 = 22;
+/// Tên cột ở trên, số của cả máy ở dưới.
+const HEAD_HEIGHT: i32 = 45;
 
 /// Dòng cần chọn ngay khi có danh sách mới.
 enum Wanted {
@@ -48,10 +52,17 @@ enum Wanted {
     Process(Key),
 }
 
+/// Một ô đầu cột, tách sẵn để vẽ hai hàng.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Head {
+    name: String,
+    /// Số của cả máy. Rỗng là cột không có.
+    figure: String,
+}
+
 struct State {
     controls: Controls,
     dpi: i32,
-    font: HFONT,
     layout: Layout,
     widths: [i32; COLUMNS],
     threads: u32,
@@ -72,9 +83,9 @@ struct State {
     shown_from: usize,
     /// Đã bỏ qua lần vẽ vì cửa sổ bị che.
     is_stale: bool,
-    heads: [String; COLUMNS],
-    /// Chữ đang hiện ở dòng trạng thái.
-    status: String,
+    heads: [Head; COLUMNS],
+    /// Chữ đang hiện ở dòng trạng thái, và có phải một kết luận chẩn đoán không.
+    status: (String, bool),
     /// Số tiến trình và RAM của máy.
     summary: String,
     /// Kết luận nặng nhất của phần chẩn đoán, hiện thay `summary` ở các tab khác.
@@ -100,7 +111,6 @@ impl Drop for State {
         unsafe {
             let _ = ImageList_Destroy(Some(self.icons));
             let _ = ImageList_Destroy(Some(self.spacer));
-            let _ = DeleteObject(self.font.into());
         }
     }
 }
@@ -138,19 +148,9 @@ pub fn start(
     extras: Extras,
     on_details: impl Fn() + Send + 'static,
 ) -> Result<()> {
-    // Không dùng LVS_EX_DOUBLEBUFFER: khi đó danh sách vẽ vào ảnh đệm nên không biết ô nào thật sự
-    // phải vẽ lại, và mỗi nhịp sẽ vẽ hết các dòng đang thấy.
-    let extended = LVS_EX_FULLROWSELECT as isize;
-    send(
-        controls.list,
-        LVM_SETEXTENDEDLISTVIEWSTYLE,
-        extended as usize,
-        extended,
-    );
     STATE.set(Some(State {
         controls,
         dpi,
-        font: HFONT::default(),
         layout: Layout::new(dpi),
         widths: [0; COLUMNS],
         threads: system::threads(),
@@ -173,7 +173,7 @@ pub fn start(
         shown_from: 0,
         is_stale: false,
         heads: Default::default(),
-        status: String::new(),
+        status: Default::default(),
         summary: String::new(),
         finding: None,
         wanted: None,
@@ -185,7 +185,10 @@ pub fn start(
         icon_of: HashMap::new(),
         has_generic_icon: false,
     }));
-    apply_dpi(dpi);
+    // Không dùng LVS_EX_DOUBLEBUFFER: khi đó danh sách vẽ vào ảnh đệm nên không biết ô nào thật sự
+    // phải vẽ lại, và mỗi nhịp sẽ vẽ hết các dòng đang thấy.
+    rows::attach(controls.list, HEAD_HEIGHT, draw_head);
+    drop(apply_dpi(dpi));
     set_columns(extras);
     Ok(())
 }
@@ -257,66 +260,55 @@ pub fn stop() {
     drop(STATE.take());
 }
 
-/// Đặt lại phông, icon và độ rộng cột theo DPI của màn hình.
-pub fn apply_dpi(dpi: i32) {
+/// Đặt lại phông, icon và độ rộng cột theo DPI của màn hình. Bên gọi giữ bộ phông cũ được trả về tới khi
+/// mọi control đã nhận phông mới.
+pub fn apply_dpi(dpi: i32) -> Option<Rc<Theme>> {
+    let old = set_dpi(dpi);
+    let controls = controls()?;
     let layout = Layout::new(dpi);
     let size = layout.icon_size;
-    // SAFETY: không truyền con trỏ; hai bộ ảnh được `State` giữ và huỷ.
-    let (mut icons, mut spacer) = unsafe {
-        (
-            ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 32, 32),
-            ImageList_Create(1, scale(ROW_HEIGHT, dpi), ILC_COLOR32, 1, 1),
-        )
-    };
+    // SAFETY: không truyền con trỏ; bộ ảnh được `State` giữ và huỷ.
+    let mut icons = unsafe { ImageList_Create(size, size, ILC_COLOR32 | ILC_MASK, 32, 32) };
     // Để dành chỗ đầu cho icon chung. Lấy icon này phải nạp Shell nên làm ở luồng nền.
     // SAFETY: bộ ảnh vừa được tạo.
     let _ = unsafe { ImageList_SetImageCount(icons, 1) };
-    let mut font = message_font(dpi);
-    let new = (font, spacer);
-    let Some((controls, columns)) = with_state(|state| {
+    let theme = theme();
+    let others = [
+        controls.nav,
+        controls.search,
+        controls.button,
+        controls.mode,
+    ];
+    let others = others.into_iter().chain(controls.menus);
+    for control in others.chain(super::lists(controls)) {
+        send(control, WM_SETFONT, theme.fonts.normal.0 as usize, 1);
+    }
+    send(controls.status, WM_SETFONT, theme.fonts.small.0 as usize, 1);
+    nav::apply_dpi(controls.nav, dpi);
+    let mut spacer = rows::set_row_height(controls.list, dpi);
+    let columns = with_state(|state| {
         state.dpi = dpi;
         state.layout = layout;
         state.icon_of.clear();
         state.has_generic_icon = false;
         state.details.ask(Request::Icon(None, size as u32));
         state.shown.clear();
-        std::mem::swap(&mut state.font, &mut font);
         std::mem::swap(&mut state.icons, &mut icons);
         std::mem::swap(&mut state.spacer, &mut spacer);
-        (state.controls, state.columns.clone())
-    }) else {
-        return;
-    };
-    let others = [
-        controls.tab,
-        controls.search,
-        controls.status,
-        controls.button,
-        controls.mode,
-    ];
-    for control in others.into_iter().chain(super::lists(controls)) {
-        send(control, WM_SETFONT, new.0.0 as usize, 1);
-    }
-    send(
-        controls.list,
-        LVM_SETIMAGELIST,
-        LVSIL_SMALL as usize,
-        new.1.0,
-    );
-    for (index, column) in columns.into_iter().enumerate().skip(1) {
+        state.columns.clone()
+    });
+    for (index, column) in columns.unwrap_or_default().into_iter().enumerate().skip(1) {
         let width = scale(column_width(column), dpi) as isize;
         send(controls.list, LVM_SETCOLUMNWIDTH, index, width);
     }
-    // SAFETY: ba đối tượng cũ không còn control nào dùng.
+    // SAFETY: hai bộ ảnh cũ không còn control nào dùng.
     unsafe {
-        if !font.is_invalid() {
-            let _ = DeleteObject(font.into());
-        }
         if !icons.is_invalid() {
             let _ = ImageList_Destroy(Some(icons));
             let _ = ImageList_Destroy(Some(spacer));
         }
     }
+    old
 }
 
 /// Cho cột tên chiếm phần còn trống.
@@ -356,12 +348,9 @@ pub fn focus(focus: Focus) {
 
 /// Ghi nhận cửa sổ của tab vừa được tạo. `list` là danh sách cần đặt phông.
 pub fn set_controls(controls: Controls, list: Option<HWND>) {
-    let font = with_state(|state| {
-        state.controls = controls;
-        state.font
-    });
-    if let (Some(font), Some(list)) = (font, list) {
-        send(list, WM_SETFONT, font.0 as usize, 0);
+    with_state(|state| state.controls = controls);
+    if let Some(list) = list {
+        send(list, WM_SETFONT, theme().fonts.normal.0 as usize, 0);
     }
 }
 
@@ -852,6 +841,7 @@ fn repaint() {
     if let Some(row) = gone {
         rows::erase_below(list, row);
     }
+    rows::track(list);
 }
 
 /// Cột nào của dòng phải vẽ lại.
@@ -981,21 +971,25 @@ fn update_heads() {
             let used = memory.total.saturating_sub(memory.free);
             used as f64 / memory.total.max(1) as f64 * 100.0
         });
+        let head = |name: &str, figure: String| Head {
+            name: name.to_owned(),
+            figure,
+        };
         let text = |column: Column| match column {
-            Column::Name => "Tên".to_owned(),
-            Column::Cpu => format!("CPU {}", show(cpu.is_none(), cpu)),
-            Column::Memory => format!("RAM {}", show(tick.is_none(), memory)),
-            Column::Transfer => format!(
-                "Đọc/ghi (ổ bận {})",
+            Column::Name => head("Tên", String::new()),
+            Column::Cpu => head("CPU", show(cpu.is_none(), cpu)),
+            Column::Memory => head("RAM", show(tick.is_none(), memory)),
+            Column::Transfer => head(
+                "Đọc/ghi, ổ bận",
                 show(
                     tick.is_none_or(|tick| tick.is_disk_loading),
-                    tick.and_then(|tick| tick.disk)
-                )
+                    tick.and_then(|tick| tick.disk),
+                ),
             ),
-            Column::Network => "Mạng".to_owned(),
-            Column::Gpu => "Card đồ họa".to_owned(),
+            Column::Network => head("Mạng", String::new()),
+            Column::Gpu => head("Card đồ họa", String::new()),
         };
-        let heads: Vec<(Column, String)> = state
+        let heads: Vec<(Column, Head)> = state
             .columns
             .iter()
             .map(|column| (*column, text(*column)))
@@ -1010,31 +1004,47 @@ fn update_heads() {
         return;
     };
     let header = HWND(send(list, LVM_GETHEADER, 0, 0) as *mut _);
-    for (index, (column, text)) in heads.into_iter().enumerate() {
-        let arrow = match (column == sort, descending) {
-            (false, _) => HEADER_CONTROL_FORMAT_FLAGS(0),
-            (true, true) => HDF_SORTDOWN,
-            (true, false) => HDF_SORTUP,
-        };
-        // Mũi tên cũng nằm trong khóa so sánh, để đổi cột sắp xếp thì tiêu đề được vẽ lại.
-        let key = format!("{text}|{}", arrow.0);
+    for (index, (column, mut head)) in heads.into_iter().enumerate() {
+        // Mũi tên cũng nằm trong phần so sánh, để đổi cột sắp xếp thì tiêu đề được vẽ lại.
+        head.name.push_str(match (column == sort, descending) {
+            (false, _) => "",
+            (true, true) => " ↓",
+            (true, false) => " ↑",
+        });
+        // Chữ đủ cả tên và số cho trình đọc màn hình; phần vẽ lấy từ `State`.
+        let text = format!("{} {}", head.name, head.figure);
         let is_same = with_state(|state| {
-            let is_same = state.heads[index] == key;
-            state.heads[index] = key;
+            let is_same = state.heads[index] == head;
+            state.heads[index] = head;
             is_same
         });
         if is_same != Some(false) {
             continue;
         }
-        let mut text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        let mut text: Vec<u16> = text.trim_end().encode_utf16().chain([0]).collect();
         let align = if index == 0 { HDF_LEFT } else { HDF_RIGHT };
         let item = HDITEMW {
             mask: HDI_TEXT | HDI_FORMAT,
             pszText: PWSTR(text.as_mut_ptr()),
-            fmt: HEADER_CONTROL_FORMAT_FLAGS(HDF_STRING.0 | align.0 | arrow.0),
+            fmt: HEADER_CONTROL_FORMAT_FLAGS(HDF_STRING.0 | align.0),
             ..Default::default()
         };
         send(header, HDM_SETITEMW, index, &raw const item as isize);
+    }
+}
+
+fn draw_head(info: &NMCUSTOMDRAW) {
+    let index = info.dwItemSpec;
+    let Some(head) = with_state(|state| state.heads.get(index).cloned()).flatten() else {
+        return;
+    };
+    let theme = theme();
+    // SAFETY: `info` do đầu cột vừa gửi, ở bước vẽ từng ô.
+    unsafe {
+        match index {
+            0 => parts::head(info, &head.name, false, theme.parts()),
+            _ => parts::head_with_figure(info, &head.name, &head.figure, theme.parts()),
+        }
     }
 }
 
@@ -1055,21 +1065,29 @@ pub fn set_note(note: Option<String>) {
 }
 
 fn show_status() {
-    let Some(text) = with_state(|state| {
-        let line = state.note.as_ref().or_else(|| state.line_of_finding());
-        line.unwrap_or(&state.summary).clone()
+    let Some((text, is_finding)) = with_state(|state| {
+        match (&state.note, state.line_of_finding()) {
+            (Some(note), _) => (note.clone(), false),
+            // Ký hiệu cảnh báo được vẽ bên cạnh, thay cho "(!)".
+            (None, Some(finding)) => (finding.trim_start_matches("(!) ").to_owned(), true),
+            (None, None) => (state.summary.clone(), false),
+        }
     }) else {
         return;
     };
-    let status = with_state(|state| {
-        (state.status != text).then(|| {
-            state.status.clone_from(&text);
-            state.controls.status
+    let changed = with_state(|state| {
+        let new = (text, is_finding);
+        (state.status != new).then(|| {
+            let old = std::mem::replace(&mut state.status, new);
+            (state.controls, state.status.0.clone(), old.1 != is_finding)
         })
     });
-    if let Some(Some(status)) = status {
+    if let Some(Some((controls, text, is_moved))) = changed {
         // SAFETY: control còn sống; chuỗi sống tới hết câu lệnh.
-        let _ = unsafe { SetWindowTextW(status, &HSTRING::from(text)) };
+        let _ = unsafe { SetWindowTextW(controls.status, &HSTRING::from(text)) };
+        if is_moved {
+            super::place_status(controls);
+        }
     }
 }
 
@@ -1165,26 +1183,31 @@ unsafe fn custom_draw(list: HWND, info: &NMLVCUSTOMDRAW) -> u32 {
             };
             // SAFETY: hàm chỉ hỏi thông tin.
             let has_focus = unsafe { GetFocus() } == list;
+            let theme = theme();
             let is_drawn = with_state(|state| {
                 let cells = state.cells(row)?;
-                let is_selected = state.selected.as_ref() == Some(&state.rows.get(row)?.id);
-                let mark = match (is_selected, has_focus) {
-                    (false, _) => Mark::None,
-                    (true, false) => Mark::Selected,
-                    (true, true) => Mark::Focused,
+                let mark = parts::State {
+                    is_selected: state.selected.as_ref() == Some(&state.rows.get(row)?.id),
+                    is_hot: rows::is_hot(list, row),
+                    is_active: has_focus,
+                    has_ring: false,
                 };
-                // SAFETY: `hdc` do Windows đưa và còn dùng được; bộ icon do `state` giữ.
-                unsafe {
-                    draw::row(
-                        draw.hdc,
-                        area,
-                        state.widths,
-                        &state.layout,
-                        state.icons,
-                        &cells,
-                        mark,
-                    );
-                }
+                let process = parts::Process {
+                    texts: &cells.texts,
+                    widths: &state.widths,
+                    levels: cells.levels.as_ref().map(|levels| &levels[..]),
+                    arrow: cells.arrow,
+                    is_member: cells.is_member,
+                };
+                let icon = |dc, x, y| {
+                    if let Some(icon) = cells.icon {
+                        // SAFETY: `dc` là ảnh đệm đang vẽ; bộ icon do `state` giữ.
+                        let _ =
+                            unsafe { ImageList_Draw(state.icons, icon, dc, x, y, ILD_TRANSPARENT) };
+                    }
+                };
+                // SAFETY: `hdc` do Windows đưa và còn dùng được.
+                unsafe { parts::process_row(draw.hdc, area, &process, icon, mark, theme.parts()) };
                 Some(())
             });
             match is_drawn.flatten() {

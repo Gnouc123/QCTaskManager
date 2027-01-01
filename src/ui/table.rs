@@ -10,11 +10,12 @@ use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::core::PWSTR;
 
-use super::draw::{self, Mark};
-use super::{actions, list, processes, scale, send};
+use super::style::{scale, theme};
+use super::{actions, list, parts, processes, send};
 
-const PADDING: i32 = 6;
-const ROW_HEIGHT: i32 = 22;
+/// Ở 96 DPI.
+const HEAD_HEIGHT: i32 = 33;
+const MENU_LEFT: i32 = 20;
 
 pub struct Column {
     pub title: &'static str,
@@ -88,13 +89,7 @@ pub fn with<T: Line, R>(
 
 /// Gắn bảng vào danh sách vừa tạo.
 pub fn start<T: Line>(slot: &'static Slot<T>, list: HWND, columns: &'static [Column], dpi: i32) {
-    let extended = LVS_EX_FULLROWSELECT as isize;
-    send(
-        list,
-        LVM_SETEXTENDEDLISTVIEWSTYLE,
-        extended as usize,
-        extended,
-    );
+    list::attach(list, HEAD_HEIGHT, draw_head);
     for (index, column) in columns.iter().enumerate() {
         let mut title: Vec<u16> = column.title.encode_utf16().chain([0]).collect();
         let info = LVCOLUMNW {
@@ -129,18 +124,15 @@ pub fn start<T: Line>(slot: &'static Slot<T>, list: HWND, columns: &'static [Col
 }
 
 pub fn apply_dpi<T: Line>(slot: &'static Slot<T>, dpi: i32) {
-    // SAFETY: không truyền con trỏ; bộ ảnh được bảng giữ và huỷ.
-    let mut spacer = unsafe { ImageList_Create(1, scale(ROW_HEIGHT, dpi), ILC_COLOR32, 1, 1) };
-    let new = spacer;
-    let Some((list, columns)) = with(slot, |table| {
+    let Some((list, columns)) = with(slot, |table| (table.list, table.columns)) else {
+        return;
+    };
+    let mut spacer = list::set_row_height(list, dpi);
+    with(slot, |table| {
         table.dpi = dpi;
         table.shown.clear();
         std::mem::swap(&mut table.spacer, &mut spacer);
-        (table.list, table.columns)
-    }) else {
-        return;
-    };
-    send(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, new.0);
+    });
     for (index, column) in columns.iter().enumerate() {
         send(
             list,
@@ -153,6 +145,34 @@ pub fn apply_dpi<T: Line>(slot: &'static Slot<T>, dpi: i32) {
         // SAFETY: bộ ảnh cũ không còn danh sách nào dùng.
         let _ = unsafe { ImageList_Destroy(Some(spacer)) };
     }
+}
+
+/// Ô đầu cột một hàng chữ. Chữ, chiều canh và chiều sắp xếp đọc từ chính đầu cột.
+fn draw_head(info: &NMCUSTOMDRAW) {
+    let mut text = [0u16; 64];
+    let mut item = HDITEMW {
+        mask: HDI_TEXT | HDI_FORMAT,
+        pszText: PWSTR(text.as_mut_ptr()),
+        cchTextMax: text.len() as i32,
+        ..Default::default()
+    };
+    let header = info.hdr.hwndFrom;
+    send(
+        header,
+        HDM_GETITEMW,
+        info.dwItemSpec,
+        &raw mut item as isize,
+    );
+    let end = text.iter().position(|unit| *unit == 0).unwrap_or(0);
+    let has = |flag: HEADER_CONTROL_FORMAT_FLAGS| item.fmt.0 & flag.0 != 0;
+    let arrow = match () {
+        () if has(HDF_SORTDOWN) => " ↓",
+        () if has(HDF_SORTUP) => " ↑",
+        () => "",
+    };
+    let text = String::from_utf16_lossy(&text[..end]) + arrow;
+    // SAFETY: `info` do đầu cột vừa gửi, ở bước vẽ từng ô.
+    unsafe { parts::head(info, &text, has(HDF_RIGHT), theme().parts()) };
 }
 
 /// Đặt mũi tên sắp xếp ở đầu cột.
@@ -203,7 +223,7 @@ pub fn selected_line<T: Line>(slot: &'static Slot<T>) -> Option<String> {
 /// Chỗ mở thực đơn khi dùng bàn phím, theo toạ độ màn hình.
 pub fn selected_place<T: Line>(slot: &'static Slot<T>) -> POINT {
     let mut place = POINT::default();
-    if let Some((list, edge)) = with(slot, |table| (table.list, scale(PADDING * 3, table.dpi))) {
+    if let Some((list, edge)) = with(slot, |table| (table.list, scale(MENU_LEFT, table.dpi))) {
         if let Some(area) = list::selected(list).and_then(|row| list::row_area(list, row)) {
             place = POINT {
                 x: area.left.max(0) + edge,
@@ -347,6 +367,7 @@ fn repaint<T: Line>(slot: &'static Slot<T>) {
     if let Some(row) = gone {
         list::erase_below(list, row);
     }
+    list::track(list);
 }
 
 /// Cửa sổ vừa hiện lại sau khi bị che.
@@ -448,23 +469,32 @@ unsafe fn custom_draw<T: Line>(slot: &'static Slot<T>, list: HWND, info: &NMLVCU
             else {
                 return CDRF_DODEFAULT;
             };
-            let cells: Vec<RECT> = (0..columns.len())
-                .filter_map(|column| cell_area(list, row, column))
-                .collect();
+            let width = |column| send(list, LVM_GETCOLUMNWIDTH, column, 0) as i32;
+            let widths: Vec<i32> = (0..columns.len()).map(width).collect();
             // SAFETY: hàm chỉ hỏi thông tin.
             let has_focus = unsafe { GetFocus() } == list;
+            let theme = theme();
             let is_drawn = with(slot, |table| {
                 let line = table.rows.get(row)?;
-                let mark = match (table.selected.as_ref() == Some(&line.key()), has_focus) {
-                    (false, _) => Mark::None,
-                    (true, false) => Mark::Selected,
-                    (true, true) => Mark::Focused,
+                let state = parts::State {
+                    is_selected: table.selected.as_ref() == Some(&line.key()),
+                    is_hot: list::is_hot(list, row),
+                    is_active: has_focus,
+                    has_ring: false,
                 };
-                let texts = cells.iter().zip(columns).enumerate();
-                let texts = texts
-                    .map(|(index, (cell, column))| (*cell, line.text(index), column.is_number));
+                let texts: Vec<String> = (0..columns.len()).map(|at| line.text(at)).collect();
+                let cells: Vec<parts::Cell> = texts
+                    .iter()
+                    .zip(&widths)
+                    .zip(columns)
+                    .map(|((text, &width), column)| parts::Cell {
+                        text,
+                        width,
+                        is_number: column.is_number,
+                    })
+                    .collect();
                 // SAFETY: `hdc` do Windows đưa và còn dùng được.
-                unsafe { draw::plain_row(draw.hdc, area, texts, scale(PADDING, table.dpi), mark) };
+                unsafe { parts::plain_row(draw.hdc, area, &cells, state, theme.parts()) };
                 Some(())
             });
             match is_drawn.flatten() {

@@ -54,6 +54,9 @@ jobs:
         with:
           name: giao-dien
           path: shots
+      - name: Thử màu sáng, tối, tương phản cao
+        shell: powershell
+        run: ./scripts/thu-mau.ps1 -Out shots-mau
       - name: Đo từng khâu lúc mở
         run: |
           foreach ($run in 1..5) {

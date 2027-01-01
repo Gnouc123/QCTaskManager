@@ -256,3 +256,20 @@ Máy đã bật 6 phút. Số lượt: 2, mỗi lần đo CPU 5 giây. Số đ�
 | File exe (MB) | 1.29 | 1.15 |
 
 QCTaskManager thắng 15 chỉ số, thua 0.
+
+## Giao diện mới, 1.3.0: chỉ đo trên máy ảo
+
+**Chưa đo trên máy đích**, nên chưa kết luận gì cho máy đích. Máy ảo GitHub (Windows Server 2022) chỉ để phát hiện bản mới nặng hơn.
+
+So với 1.2.1, bằng `scripts/so-voi-ban-truoc.ps1`, sau khi sửa chỗ khựng bên dưới. Hai lượt chạy trên hai máy ảo:
+
+| Chỉ số | Lượt 1: 1.2.1, 1.3.0 | Lượt 2: 1.2.1, 1.3.0 |
+|---|---|---|
+| Hiện cửa sổ (ms) | 22.88, 19.71 (-13.9%) | 23.53, 20.51 (-12.8%) |
+| Có danh sách (ms) | 66.78, 70.97 (+6.3%) | 69.59, 73.76 (+6.0%) |
+| RAM riêng (MB) | 8.29, 8.49 (+2.4%) | 8.23, 8.41 (+2.1%) |
+| CPU (triệu chu kỳ mỗi giây) | 10.57, 10.41 (-1.5%) | 8.92, 8.78 (-1.6%) |
+
+- **Thua 1.2.1:** danh sách có dữ liệu chậm hơn khoảng 4 ms, RAM riêng hơn khoảng 0,2 MB. Các lượt đo trước khi sửa xong, CPU dao động từ +0,5% đến +12%.
+- **So với Task Manager trên cùng máy ảo** (15 lượt mở lại): hiện cửa sổ 19 ms so với 46 ms, danh sách có dữ liệu 97 ms so với 327 ms. Tab Tiến trình (1 lượt): RAM riêng 8,21 MB so với 18,26 MB, CPU 0,082% so với 0,142%.
+- **Đã sửa:** bản nháp khựng 300 đến 500 ms một lần khi cuộn. Nguyên nhân là lần đầu gọi `LVM_HITTEST` để tìm dòng dưới chuột; giờ app tự tính từ vị trí dòng trên cùng. Lần chậm nhất khi cuộn 539 dòng còn 23 ms.

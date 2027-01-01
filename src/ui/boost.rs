@@ -8,7 +8,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result as WindowsResult, w};
 
 use super::actions::{self, Done};
-use super::page::{self, BUTTON_HEIGHT, Fonts, GAP, Layout, PADDING};
+use super::page::{self, BUTTON_HEIGHT, GAP, Layout, PADDING};
+use super::style::theme;
 use super::{Controls, dialogs, processes, slow};
 use crate::model::tweak::show;
 use crate::tweak::{self, Failure, ITEMS, Item, State};
@@ -46,7 +47,6 @@ struct Block {
 struct Pane {
     window: HWND,
     dpi: i32,
-    fonts: Fonts,
     intro: HWND,
     blocks: [Block; ITEMS.len()],
     /// Tiêu đề của phần giảm bảo mật.
@@ -88,7 +88,6 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> WindowsResult<HWND> {
     let pane = Pane {
         window,
         dpi,
-        fonts: Fonts::new(dpi),
         intro: page::label(window)?,
         blocks: [block(0)?, block(1)?, block(2)?, block(3)?, block(4)?],
         risky: page::label(window)?,
@@ -104,25 +103,24 @@ pub fn create(parent: HWND, id: usize, dpi: i32) -> WindowsResult<HWND> {
 }
 
 pub fn stop() {
-    drop(PANE.take());
+    PANE.set(None);
 }
 
 /// Tab chưa được mở lần nào thì không làm gì.
 pub fn apply_dpi(dpi: i32) {
-    let Some((old, normal, big, (titles, others))) = with(|pane| {
+    let Some((titles, others)) = with(|pane| {
         pane.dpi = dpi;
-        let old = std::mem::replace(&mut pane.fonts, Fonts::new(dpi));
-        (old, pane.fonts.normal, pane.fonts.big, controls(pane))
+        controls(pane)
     }) else {
         return;
     };
+    let theme = theme();
     for control in titles {
-        page::set_font(control, big);
+        page::set_font(control, theme.fonts.figure);
     }
     for control in others {
-        page::set_font(control, normal);
+        page::set_font(control, theme.fonts.normal);
     }
-    drop(old);
     arrange();
 }
 
@@ -237,33 +235,31 @@ fn arrange() {
 
 /// Sắp lại trang và cuộn tới chỗ mới tính từ chỗ đang cuộn.
 fn arrange_at(place: impl Fn(i32) -> i32) {
-    let Some((window, dpi, normal, big, shown, states, needs_restart, scrolled, all)) =
-        with(|pane| {
+    let Some((window, dpi, shown, states, needs_restart, scrolled, all)) = with(|pane| {
+        (
+            pane.window,
+            pane.dpi,
             (
-                pane.window,
-                pane.dpi,
-                pane.fonts.normal,
-                pane.fonts.big,
-                (
-                    pane.intro,
-                    pane.blocks,
-                    pane.risky,
-                    pane.undo_all,
-                    pane.footer,
-                ),
-                pane.states,
-                pane.needs_restart,
-                (pane.scrolled, place(pane.scrolled)),
-                controls(pane),
-            )
-        })
-    else {
+                pane.intro,
+                pane.blocks,
+                pane.risky,
+                pane.undo_all,
+                pane.footer,
+            ),
+            pane.states,
+            pane.needs_restart,
+            (pane.scrolled, place(pane.scrolled)),
+            controls(pane),
+        )
+    }) else {
         return;
     };
     let Some(mut layout) = Layout::new(window, dpi) else {
         return;
     };
     let (intro, blocks, risky, undo_all, footer) = shown;
+    let theme = theme();
+    let (normal, big) = (theme.fonts.normal, theme.fonts.figure);
     let width = layout.width();
     let left = width - layout.size(BUTTON_WIDTH + PADDING);
     let mut enabled = vec![(undo_all, states.into_iter().any(is_active))];

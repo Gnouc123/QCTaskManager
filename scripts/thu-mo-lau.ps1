@@ -20,7 +20,9 @@ try {
     $window = $app.MainWindowHandle
     $samples = foreach ($round in 1..$Rounds) {
         foreach ($tab in 0..7) {
-            $null = [OpenLong]::SendMessage([OpenLong]::GetDlgItem($window, 104), 0x1330, [IntPtr]$tab, $none) # TCM_SETCURFOCUS
+            $nav = [OpenLong]::GetDlgItem($window, 104)
+            $null = [OpenLong]::SendMessage($nav, 0x186, [IntPtr]$tab, $none) # LB_SETCURSEL
+            $null = [OpenLong]::SendMessage($window, 0x111, [IntPtr]0x10068, $nav) # LBN_SELCHANGE, như khi người dùng bấm
             Start-Sleep -Seconds ($TabMinutes * 60)
             $app.Refresh()
             if ($app.HasExited) { throw "App tự đóng ở vòng $round, tab $tab" }

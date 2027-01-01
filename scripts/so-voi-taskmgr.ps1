@@ -193,24 +193,36 @@ function Expand-Taskmgr($Window) {
     Start-Sleep -Seconds 3
 }
 
-function Get-TabBar($Window) { [Win]::Children($Window) | Where-Object { [Win]::ClassOf($_) -eq "SysTabControl32" } | Select-Object -First 1 }
+# QCTaskManager liệt kê các tab trong một ListBox ở cột trái; Task Manager dùng thanh tab.
+function Test-Own($Window) { [Win]::ClassOf($Window) -eq "QCTaskManagerMain" }
+function Get-TabBar($Window) {
+    $class = if (Test-Own $Window) { "ListBox" } else { "SysTabControl32" }
+    [Win]::Children($Window) | Where-Object { [Win]::ClassOf($_) -eq $class } | Select-Object -First 1
+}
 function Get-TabCount($Window) {
     $bar = Get-TabBar $Window
-    if ($bar) { [int][Win]::SendMessage($bar, 0x1304, [IntPtr]::Zero, [IntPtr]::Zero) } else { 0 } # TCM_GETITEMCOUNT
+    $message = if (Test-Own $Window) { 0x18B } else { 0x1304 } # LB_GETCOUNT, TCM_GETITEMCOUNT
+    if ($bar) { [int][Win]::SendMessage($bar, $message, [IntPtr]::Zero, [IntPtr]::Zero) } else { 0 }
 }
 
 function Select-Tab($Window, $Index) {
     $bar = Get-TabBar $Window
     $count = Get-TabCount $Window
-    $isOwn = [Win]::ClassOf($Window) -eq "QCTaskManagerMain"
+    $isOwn = Test-Own $Window
     if (-not $isOwn -and $count -notin 5, 7) {
         [Win]::Children($Window) | ForEach-Object { Write-Host "  $([Win]::ClassOf($_))" }
         throw "Thấy $count tab thay vì 7. Mở Task Manager, bấm 'More details', đóng lại rồi chạy lại file đo"
     }
     if ($Index -lt 0) { $Index += $count }
-    $null = [Win]::SendMessage($bar, 0x1330, [IntPtr]$Index, [IntPtr]::Zero) # TCM_SETCURFOCUS
+    if ($isOwn) {
+        $null = [Win]::SendMessage($bar, 0x186, [IntPtr]$Index, [IntPtr]::Zero) # LB_SETCURSEL
+        $null = [Win]::SendMessage($Window, 0x111, [IntPtr]0x10068, $bar) # WM_COMMAND, LBN_SELCHANGE
+    } else {
+        $null = [Win]::SendMessage($bar, 0x1330, [IntPtr]$Index, [IntPtr]::Zero) # TCM_SETCURFOCUS
+    }
     Start-Sleep -Milliseconds 500
-    $now = [int][Win]::SendMessage($bar, 0x130B, [IntPtr]::Zero, [IntPtr]::Zero) # TCM_GETCURSEL
+    $message = if ($isOwn) { 0x188 } else { 0x130B } # LB_GETCURSEL, TCM_GETCURSEL
+    $now = [int][Win]::SendMessage($bar, $message, [IntPtr]::Zero, [IntPtr]::Zero)
     if ($now -ne $Index) { throw "Không chuyển được sang tab thứ $($Index + 1)" }
 }
 
