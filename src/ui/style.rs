@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{COLORREF, LRESULT, RECT};
+use windows::Win32::Foundation::{COLORREF, LRESULT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
@@ -396,6 +396,19 @@ impl Canvas<'_> {
             );
             SelectObject(self.dc(), old);
         }
+    }
+
+    /// Bề ngang của chữ khi vẽ trên một hàng.
+    pub fn width(&self, text: &str, font: HFONT) -> i32 {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut size = SIZE::default();
+        // SAFETY: DC và phông còn sống; `size` là biến cục bộ.
+        unsafe {
+            let old = SelectObject(self.dc(), font.into());
+            let _ = GetTextExtentPoint32W(self.dc(), &units, &mut size);
+            SelectObject(self.dc(), old);
+        }
+        size.cx
     }
 
     /// Ký hiệu trong Segoe MDL2 Assets, canh giữa ô. Phông không có ký hiệu này thì bỏ qua và trả về

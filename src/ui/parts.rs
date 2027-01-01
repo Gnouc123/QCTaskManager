@@ -249,9 +249,48 @@ pub unsafe fn head(
                 ..area
             };
             let ink = if is_hot { colors.text } else { colors.dim };
-            canvas.text(text, words, fonts.small, ink, side(is_number));
+            column_name(canvas, text, words, ink, is_number, (fonts, dpi));
         });
     }
+}
+
+/// Tên cột. Mũi tên sắp xếp ở cuối chữ được vẽ bằng ký hiệu: phông chữ thường không có sẵn mũi tên, và
+/// lần đầu Windows đi tìm phông khác thay thế mất tới 200 ms.
+fn column_name(
+    canvas: &Canvas,
+    text: &str,
+    area: RECT,
+    ink: u32,
+    is_number: bool,
+    (fonts, dpi): (&Fonts, i32),
+) {
+    let whole = || canvas.text(text, area, fonts.small, ink, side(is_number));
+    let (name, code) = match (text.strip_suffix(" ↑"), text.strip_suffix(" ↓")) {
+        (Some(name), _) => (name, 0xE74A),
+        (_, Some(name)) => (name, 0xE74B),
+        _ => return whole(),
+    };
+    let (wide, gap) = (scale(10, dpi), scale(4, dpi));
+    let room = (area.right - area.left - wide - gap).max(0);
+    let width = canvas.width(name, fonts.small).min(room);
+    let left = match is_number {
+        true => area.right - wide - gap - width,
+        false => area.left,
+    };
+    let arrow = RECT {
+        left: left + width + gap,
+        right: left + width + gap + wide,
+        ..area
+    };
+    if !canvas.glyph(code, arrow, fonts.symbol_small, ink) {
+        return whole();
+    }
+    let words = RECT {
+        left,
+        right: left + width,
+        ..area
+    };
+    canvas.text(name, words, fonts.small, ink, side(false));
 }
 
 /// Vạch dưới đầu cột. Phần trống bên phải cột cuối cũng phải gọi hàm này.
@@ -289,7 +328,7 @@ pub unsafe fn head_with_figure(
                 bottom: area.top + px(bottom),
             };
             let ink = if is_hot { colors.text } else { colors.dim };
-            canvas.text(text, part(4, 19), fonts.small, ink, side(true));
+            column_name(canvas, text, part(4, 19), ink, true, (fonts, dpi));
             // "Không đọc được" dài hơn một con số nhiều, nên dùng chữ nhỏ.
             let font = match figure.ends_with('%') {
                 true => fonts.figure,
