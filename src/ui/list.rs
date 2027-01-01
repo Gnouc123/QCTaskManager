@@ -213,7 +213,9 @@ unsafe extern "system" fn head_proc(
     // SAFETY: Windows gọi hàm này với đầu cột còn sống; `HDM_LAYOUT` luôn kèm HDLAYOUT.
     unsafe {
         let result = DefSubclassProc(header, message, wparam, lparam);
-        if message == HDM_LAYOUT {
+        // Chế độ Ít chi tiết hơn giấu đầu cột: khi đó Windows trả về chiều cao 0.
+        let is_hidden = GetWindowLongPtrW(header, GWL_STYLE) as u32 & HDS_HIDDEN != 0;
+        if message == HDM_LAYOUT && !is_hidden {
             parts::set_head_height(lparam, scale(height as i32, theme().dpi));
         }
         result

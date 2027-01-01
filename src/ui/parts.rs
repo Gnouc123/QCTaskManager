@@ -107,7 +107,12 @@ pub unsafe fn button(
                         true => colors.line,
                         false => pick(colors.accent, colors.accent_hover, colors.accent_pressed),
                     };
-                    canvas.round(area, radius, back);
+                    if is_off && colors.on_selected.is_some() {
+                        // Tương phản cao: chữ bị khóa chỉ đọc được trên nền cửa sổ.
+                        canvas.bordered(area, radius, colors.disabled, colors.card, one);
+                    } else {
+                        canvas.round(area, radius, back);
+                    }
                     if has_focus {
                         let ring = inset(area, one);
                         canvas.bordered(ring, radius - one, colors.on_accent, back, one);

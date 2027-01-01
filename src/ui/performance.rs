@@ -441,6 +441,7 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
                 bottom: entry.bottom,
                 ..line(1)
             };
+            SelectObject(dc, fonts.small.into());
             let mut units: Vec<u16> = item.brief.encode_utf16().collect();
             let mut brief = brief;
             let format = DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS;
@@ -448,6 +449,7 @@ unsafe fn draw(dc: HDC, area: RECT, pane: &Pane, has_focus: bool) -> Vec<RECT> {
                 DrawTextW(dc, &mut units, &mut brief, format);
             }
             SetTextColor(dc, ink);
+            SelectObject(dc, fonts.normal.into());
         }
         let edge = RECT {
             left: side + padding / 2,

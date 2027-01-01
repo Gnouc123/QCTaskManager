@@ -32,7 +32,7 @@ fn glyph(view: View) -> u16 {
         View::Performance => 0xE9D9,
         View::Startup => 0xE7E8,
         View::Users => 0xE716,
-        View::Details => 0xE9D5,
+        View::Details => 0xE8E4,
         View::Services => 0xE713,
         View::Slow => 0xE946,
         View::Boost => 0xE945,
