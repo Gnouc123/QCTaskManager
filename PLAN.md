@@ -145,7 +145,7 @@ tests/
 | Sức khỏe ổ NVMe | `IOCTL_STORAGE_QUERY_PROPERTY`, `StorageDeviceProtocolSpecificProperty`, trang nhật ký `NVME_LOG_PAGE_HEALTH_INFO` | Mở ổ với quyền truy cập 0. Chỉ đọc ổ đang mở trong tab Hiệu năng, 60 giây một lần |
 | Sức khỏe ổ SATA | `IOCTL_STORAGE_PREDICT_FAILURE`: ổ tự báo sắp hỏng, kèm 512 byte "của hãng" | 512 byte đó đọc theo bảng SMART, chỉ khi đúng tổng kiểm tra. Tuổi thọ chỉ hiện với hãng mà `drivedb.h` của smartmontools ghi rõ số thuộc tính |
 | Kết nối mạng | `GetExtendedTcpTable`, `GetExtendedUdpTable`, IPv4 và IPv6 | Chỉ khi mở tab Kết nối mạng, 2 giây một lần |
-| App giữ file | Restart Manager: `RmRegisterResources`, `RmGetList` | Chỉ khi người dùng đưa file vào. Không bao giờ gọi `RmShutdown`. Không thấy driver. Thư mục thì hỏi tối đa 5000 file bên trong |
+| App giữ file | Restart Manager: `RmRegisterResources`, `RmGetList` | Chỉ khi người dùng đưa file vào. Không bao giờ gọi `RmShutdown`. Không thấy driver. Thư mục thì hỏi tối đa 5000 file bên trong, trong khoảng 10 giây |
 | Cửa sổ treo | `EnumWindows` + `IsHungAppWindow` | Windows coi là treo sau 5 giây không phản hồi |
 | Dịch vụ trong `svchost` | `EnumServicesStatusExW`, đọc 10 giây một lần | Chỉ xem |
 | Đường dẫn file | `QueryFullProcessImageNameW`, nhớ theo PID + giờ tạo | Không đọc lại mỗi nhịp. Tiến trình hệ thống bị từ chối khi không có quyền quản trị, xem "Về đường dẫn" bên dưới |
@@ -227,7 +227,7 @@ Mở app bằng quyền thường, không hỏi UAC. Danh sách và số liệu 
 
 Không làm theo WinRust ở điểm này: họ tạo tác vụ để app luôn chạy quyền cao mà không hỏi UAC. Cách đó tiện nhưng nếu file exe bị thay thì kẻ thay cũng có quyền cao.
 
-## B8. Tab Kết nối mạng và tab File bị giữ
+## B8. Tab Kết nối và tab File bị giữ
 
 Tab "Vì sao chậm" (0.7.0 đến 1.4.0) đã bỏ cùng mọi luật, bảng giải thích tiến trình và phần đọc số của nó.
 
@@ -255,7 +255,7 @@ Tab "Vì sao chậm" (0.7.0 đến 1.4.0) đã bỏ cùng mọi luật, bảng g
 │  Người dùng   │ Ứng dụng (3)                                         │   │
 │  Chi tiết     │ > Trình duyệt (14)          12,1% 2.104 MB  0,3 MB/s │   │
 │  Dịch vụ      │   Soạn thảo                  0,4%   612 MB    0 MB/s │   │
-│  Kết nối mạng │ Chạy nền (41)                                        │   │
+│  Kết nối      │ Chạy nền (41)                                        │   │
 │  File bị giữ  │   Antimalware Service        9,8%   214 MB   42 MB/s │   │
 │               ╰──────────────────────────────────────────────────────╯   │
 │ [Ít chi tiết hơn] (!) abc.exe có dấu hiệu rò rỉ...          [Đóng app]   │

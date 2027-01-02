@@ -944,7 +944,7 @@ impl State {
             _ => members.iter().any(|member| self.is_leaking(member.key)),
         };
         texts[0] = match is_leaking {
-            true => format!("{name} - có dấu hiệu rò rỉ"),
+            true => format!("{name} - rò rỉ?"),
             false => name,
         };
         Some(Cells {

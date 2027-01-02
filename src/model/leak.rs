@@ -50,15 +50,11 @@ impl Leak {
     pub fn text(&self) -> String {
         let (what, from, to) = match self.kind {
             Kind::Memory => ("bộ nhớ", text::memory(self.from), text::memory(self.to)),
-            Kind::Handles => (
-                "số handle (file, khóa đang mở)",
-                text::whole(self.from),
-                text::whole(self.to),
-            ),
+            Kind::Handles => ("số handle", text::whole(self.from), text::whole(self.to)),
             Kind::Threads => ("số luồng", text::whole(self.from), text::whole(self.to)),
         };
         format!(
-            "{} có dấu hiệu rò rỉ: {what} tăng mãi trong 1 giờ, từ {from} lên {to}",
+            "{} có dấu hiệu rò rỉ: {what} tăng từ {from} lên {to} trong 1 giờ",
             self.name
         )
     }
@@ -211,7 +207,7 @@ mod tests {
         assert_eq!(found[0].kind, Kind::Memory);
         assert_eq!(
             found[0].text(),
-            "a.exe có dấu hiệu rò rỉ: bộ nhớ tăng mãi trong 1 giờ, từ 300 MB lên 520 MB"
+            "a.exe có dấu hiệu rò rỉ: bộ nhớ tăng từ 300 MB lên 520 MB trong 1 giờ"
         );
         let (found, _) = run(60, |minute| Some([MB, 200, 5 + minute * 2]));
         assert_eq!(found[0].kind, Kind::Threads);

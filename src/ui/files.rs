@@ -28,10 +28,10 @@ use crate::read::holder::{self, Found, Holder};
 use crate::read::worker::View;
 
 pub const HEADS: [Column; 4] = [
-    Column::new("App đang giữ", 220, false),
-    Column::new("File của app", 150, false),
-    Column::new("PID", 70, true),
-    Column::new("Đường dẫn", 330, false),
+    Column::new("App đang giữ", 190, false),
+    Column::new("File của app", 120, false),
+    Column::new("PID", 60, true),
+    Column::new("Đường dẫn", 245, false),
 ];
 
 const HINT: &str =

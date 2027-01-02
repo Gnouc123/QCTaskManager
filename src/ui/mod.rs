@@ -192,7 +192,7 @@ fn tab_name(view: View) -> &'static str {
         View::Users => "Người dùng",
         View::Details => "Chi tiết",
         View::Services => "Dịch vụ",
-        View::Connections => "Kết nối mạng",
+        View::Connections => "Kết nối",
         View::Files => "File bị giữ",
     }
 }

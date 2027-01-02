@@ -25,6 +25,8 @@ const MAX_ATTEMPTS: u32 = 5;
 /// Thư mục lớn hơn thế này thì chỉ xem phần đầu, và nói rõ.
 const MAX_FILES: usize = 5000;
 const MAX_TIME: Duration = Duration::from_secs(5);
+/// Số file trong một lần hỏi.
+const PART: usize = 250;
 
 #[derive(Clone, Debug)]
 pub struct Holder {
@@ -55,9 +57,28 @@ pub fn find(places: &[PathBuf]) -> Result<Found, String> {
     if files.is_empty() {
         return Ok(found);
     }
-    let session = Session::new()?;
-    session.add(&files)?;
-    let list = session.list()?;
+    let started = Instant::now();
+    let (mut list, mut error, mut seen) = (Vec::new(), None, 0);
+    // Hỏi từng phần: một file lạ làm hỏng cả lần hỏi thì chỉ mất phần đó.
+    for part in files.chunks(PART) {
+        if started.elapsed() > MAX_TIME {
+            break;
+        }
+        match ask(part) {
+            Ok(holders) => {
+                list.extend(holders);
+                seen += part.len();
+            }
+            Err(new) => error = Some(new),
+        }
+    }
+    if seen == 0
+        && let Some(error) = error
+    {
+        return Err(error);
+    }
+    found.is_cut |= seen < files.len();
+    found.files = seen;
     let finder = Finder::new();
     let running = Reader::new().read()?.processes.into_iter();
     let names: HashMap<Key, Arc<str>> = running.map(|one| (one.key, one.name)).collect();
@@ -91,6 +112,12 @@ pub fn find(places: &[PathBuf]) -> Result<Found, String> {
     }
     found.holders = by_key.into_values().collect();
     Ok(found)
+}
+
+fn ask(files: &[PathBuf]) -> Result<Vec<RM_PROCESS_INFO>, String> {
+    let session = Session::new()?;
+    session.add(files)?;
+    session.list()
 }
 
 /// Các file cần hỏi. Không đi theo liên kết, để không lạc sang thư mục khác hay lặp mãi.
@@ -214,6 +241,18 @@ mod tests {
         // Thư mục thì hỏi các file bên trong.
         let found = find(&[own.parent().unwrap().to_owned()]).unwrap();
         assert!(is_own(&found) && found.files > 1);
+    }
+
+    /// Đo để biết thư mục lớn mất bao lâu.
+    #[test]
+    fn thu_muc_lon() {
+        let windows = crate::win::windows_folder().unwrap();
+        let started = Instant::now();
+        let found = find(&[Path::new(&windows).join("System32")]).unwrap();
+        let (files, holders) = (found.files, found.holders.len());
+        println!("{files} file, {holders} app, {:?}", started.elapsed());
+        assert!(found.is_cut && files > 0 && holders > 0);
+        assert!(started.elapsed() < MAX_TIME * 4);
     }
 
     #[test]

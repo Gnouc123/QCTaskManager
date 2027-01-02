@@ -161,13 +161,9 @@ impl Health {
     pub fn advice(&self) -> Option<&'static str> {
         match self.verdict()? {
             Verdict::Good => None,
-            Verdict::Failing => {
-                Some("Ổ tự báo sắp hỏng. Chép dữ liệu quan trọng ra nơi khác ngay.")
-            }
-            Verdict::Watch if self.is_too_hot => Some("Ổ đang quá nóng. Để máy thoáng hơn."),
-            Verdict::Watch => {
-                Some("Ổ có dấu hiệu cũ hoặc lỗi. Nên chép dữ liệu quan trọng ra nơi khác.")
-            }
+            Verdict::Failing => Some("Sắp hỏng: chép dữ liệu ra nơi khác ngay"),
+            Verdict::Watch if self.is_too_hot => Some("Ổ quá nóng: để máy thoáng hơn"),
+            Verdict::Watch => Some("Có dấu hiệu xấu: nên chép dữ liệu dự phòng"),
         }
     }
 }

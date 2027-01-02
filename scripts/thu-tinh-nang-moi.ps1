@@ -150,21 +150,23 @@ try {
     $null = Wait-For 20 { try { [IO.File]::Open($file, "Open", "Read", "ReadWrite").Close(); $false } catch { $true } }
     Show-Tab 0
     $null = [Moi]::Drop($window, $file)
-    $isFound = Wait-For 10 { (Status) -eq "1 app đang giữ bị giữ.txt" }
-    Assert "Thả file vào tab khác vẫn tìm ra" ($isFound -and (Current-Tab) -eq 7 -and (Count 113) -eq 1) "tab $(Current-Tab), $(Count 113) dòng, '$(Status)'"
+    # Trình diệt virus có thể cũng đang mở file vừa tạo, nên có lúc có hơn một app.
+    $isFound = Wait-For 10 { (Status) -like "* app đang giữ bị giữ.txt" }
+    Assert "Thả file vào tab khác vẫn tìm ra" ($isFound -and (Current-Tab) -eq 7 -and (Count 113) -ge 1) "tab $(Current-Tab), $(Count 113) dòng, '$(Status)'"
     Find-Text "$($holder.Id)"
     Assert "Đúng app đang giữ" ((Count 113) -eq 1) "$(Count 113) dòng có PID $($holder.Id)"
     Find-Text ""
     $null = [Moi]::Drop($window, $free)
     Assert "File không ai giữ" (Wait-For 10 { (Status) -eq "Không thấy app nào đang giữ không ai giữ.txt" -and (Count 113) -eq 0 }) "'$(Status)'"
     $null = [Moi]::Drop($window, $folder)
-    Assert "Thả cả thư mục" (Wait-For 10 { (Status) -eq "1 app đang giữ thu-giu-file, đã xem 2 file" }) "'$(Status)'"
+    Assert "Thả cả thư mục" (Wait-For 10 { (Status) -like "* app đang giữ thu-giu-file, đã xem 2 file" }) "'$(Status)'"
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $null = [Moi]::Drop($window, "$env:windir\System32")
     $isDone = Wait-For 30 { (Status) -like "*chưa xem được hết" }
     Assert "Thư mục rất lớn thì dừng và nói rõ" $isDone "$([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây, '$(Status)'"
     $null = [Moi]::Drop($window, $file)
-    $null = Wait-For 10 { (Status) -eq "1 app đang giữ bị giữ.txt" }
+    $null = Wait-For 10 { (Status) -like "* app đang giữ bị giữ.txt" }
+    Find-Text "$($holder.Id)"
     Select-First 113
     Picture "file" # TAM-ANH
     Assert "Chọn app thì nút thành Đóng app" ((Button) -eq "'Đóng app' bật") (Button)

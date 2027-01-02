@@ -15,11 +15,11 @@ use crate::model::connection::Connection;
 use crate::win::elevation;
 
 pub const HEADS: [Column; 6] = [
-    Column::new("App", 170, false),
-    Column::new("Loại", 80, false),
-    Column::new("Máy này", 170, false),
-    Column::new("Đầu bên kia", 170, false),
-    Column::new("Trạng thái", 110, false),
+    Column::new("App", 140, false),
+    Column::new("Loại", 70, false),
+    Column::new("Máy này", 145, false),
+    Column::new("Đầu bên kia", 150, false),
+    Column::new("Trạng thái", 105, false),
     Column::new("PID", 70, true),
 ];
 

@@ -330,7 +330,6 @@ pub fn items(sample: &Sample, engines: &Engines) -> Vec<Item> {
             ("Phản hồi trung bình", show(disk.delay_ms, delay)),
             ("Tốc độ đọc", show(disk.read, text::speed)),
             ("Tốc độ ghi", show(disk.written, text::speed)),
-            ("Loại ổ", kind.to_owned()),
         ];
         let health = sample.health.as_ref();
         let health = health.filter(|(number, _)| Some(*number) == disk.number);
