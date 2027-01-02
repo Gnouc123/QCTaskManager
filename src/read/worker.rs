@@ -12,7 +12,6 @@ use windows::Win32::System::Threading::IsProcessCritical;
 use windows::core::{BOOL, Result};
 
 use super::counters::{Counter, Counters, Query};
-use super::diagnose::{Known, Watcher};
 use super::network::{self, Network};
 use super::path::{Finder, Found, Source};
 use super::performance::{self, Focus};
@@ -20,9 +19,10 @@ use super::process::Reader;
 use super::session::{self, Session};
 use super::system;
 use super::user::Users;
-use super::{service, startup, window};
+use super::{connection, service, startup, window};
+use crate::model::connection::Connection;
 use crate::model::details::{self, Status};
-use crate::model::diagnose::Report;
+use crate::model::leak::{self, Leak};
 use crate::model::list::{Item, Member, Meter, Numbers, Section};
 use crate::model::performance::{Facts, Memory, Sample, gpu_by_process};
 use crate::model::{self, CpuTimes, Key, Process, Snapshot, group};
@@ -47,10 +47,10 @@ pub enum View {
     Users,
     Details,
     Services,
-    /// Vì sao chậm.
-    Slow,
-    /// Tăng tốc.
-    Boost,
+    /// Kết nối mạng.
+    Connections,
+    /// File đang bị app nào giữ.
+    Files,
 }
 
 /// Theo thứ tự hiện của các tab.
@@ -61,10 +61,9 @@ pub const VIEWS: [View; 8] = [
     View::Users,
     View::Details,
     View::Services,
-    View::Slow,
-    View::Boost,
+    View::Connections,
+    View::Files,
 ];
-const FOCUSES: [Focus; 3] = [Focus::Other, Focus::Memory, Focus::Gpu];
 
 impl View {
     /// Tab có số tính từ hai lần đọc danh sách tiến trình.
@@ -76,9 +75,9 @@ impl View {
     fn slowest_need(self) -> Duration {
         Duration::from_secs(match self {
             View::Startup => 10,
-            View::Services => 2,
-            // Hai tab này không lấy gì thêm từ luồng đọc.
-            View::Slow | View::Boost => 3600,
+            View::Services | View::Connections => 2,
+            // Tab này chỉ tìm khi người dùng đưa file vào hoặc bấm làm mới.
+            View::Files => 3600,
             _ => 0,
         })
     }
@@ -124,8 +123,10 @@ pub enum Data {
     Startup(Vec<startup::Entry>),
     Users(Vec<User>),
     Services(Vec<service::Service>),
-    /// Tab chỉ dùng kết quả chẩn đoán.
-    Nothing,
+    /// Các kết nối, và những phần Windows không cho đọc.
+    Connections(Vec<Connection>, Vec<&'static str>),
+    /// Tab Các file bị giữ: đến lúc tìm lại.
+    Files,
 }
 
 /// Một nhịp của tab Chi tiết.
@@ -156,14 +157,14 @@ struct Shared {
     /// Cửa sổ đang thu nhỏ.
     is_hidden: AtomicBool,
     is_closing: AtomicBool,
-    /// Vị trí trong `VIEWS` và `FOCUSES`.
+    /// Vị trí trong `VIEWS`.
     view: AtomicU8,
-    focus: AtomicU8,
+    focus: AtomicU32,
     extras: AtomicU8,
     /// Kết quả mới nhất chưa được lấy. Cửa sổ bận thì bản cũ bị thay, không dồn lại.
     latest: Mutex<Option<std::result::Result<Data, String>>>,
-    /// Kết quả chẩn đoán mới nhất chưa được lấy.
-    report: Mutex<Option<Report>>,
+    /// Danh sách app rò rỉ vừa đổi và chưa được lấy.
+    leaks: Mutex<Option<Vec<Leak>>>,
 }
 
 pub struct Worker {
@@ -187,10 +188,10 @@ impl Worker {
             is_hidden: AtomicBool::new(false),
             is_closing: AtomicBool::new(false),
             view: AtomicU8::new(view as u8),
-            focus: AtomicU8::new(Focus::Other as u8),
+            focus: AtomicU32::new(Focus::Other.pack()),
             extras: AtomicU8::new(extras.pack()),
             latest: Mutex::new(None),
-            report: Mutex::new(None),
+            leaks: Mutex::new(None),
         });
         let for_thread = shared.clone();
         let thread = thread::spawn(move || run(&for_thread, notify));
@@ -209,9 +210,10 @@ impl Worker {
             .take()
     }
 
-    pub fn take_report(&self) -> Option<Report> {
+    /// `None` là không đổi từ lần lấy trước.
+    pub fn take_leaks(&self) -> Option<Vec<Leak>> {
         self.shared
-            .report
+            .leaks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
@@ -237,7 +239,7 @@ impl Worker {
 
     /// Mục đang mở trong tab Hiệu năng.
     pub fn focus(&self, focus: Focus) {
-        if self.shared.focus.swap(focus as u8, Ordering::Relaxed) != focus as u8 {
+        if self.shared.focus.swap(focus.pack(), Ordering::Relaxed) != focus.pack() {
             self.shared.event.wake();
         }
     }
@@ -257,6 +259,12 @@ impl Worker {
     }
 }
 
+impl Shared {
+    fn tell_leaks(&self, leaks: Vec<Leak>) {
+        *self.leaks.lock().unwrap_or_else(PoisonError::into_inner) = Some(leaks);
+    }
+}
+
 impl Drop for Worker {
     fn drop(&mut self) {
         self.shared.is_closing.store(true, Ordering::Relaxed);
@@ -268,6 +276,19 @@ impl Drop for Worker {
             let _ = thread.join();
         }
     }
+}
+
+/// Khoảng cách giữa hai lần lấy mẫu để tìm app rò rỉ.
+fn leak_pace() -> Duration {
+    // Bài thử không chờ được cả giờ. Bản phát hành không có phần này.
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("QCTM_THU_RO_RI")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    leak::EVERY
 }
 
 fn run(shared: &Shared, notify: impl Fn()) {
@@ -284,13 +305,20 @@ fn run(shared: &Shared, notify: impl Fn()) {
         if shared.is_hidden.load(Ordering::Relaxed) {
             // Dừng đọc hẳn. Khi hiện lại phải đọc từ đầu để không tính cả quãng đã ẩn.
             source.forget();
-            shared.event.wait(None);
+            // Riêng việc theo dõi rò rỉ vẫn đọc mỗi phút một lần, không thì phải để cửa sổ mở cả giờ.
+            if let Some(leaks) = source.watch_leaks(false) {
+                shared.tell_leaks(leaks);
+                notify();
+            }
+            shared.event.wait(Some(
+                source.leaks_at.saturating_duration_since(Instant::now()),
+            ));
             is_woken = true;
             continue;
         }
         source.show(
             VIEWS[usize::from(shared.view.load(Ordering::Relaxed)) % VIEWS.len()],
-            FOCUSES[usize::from(shared.focus.load(Ordering::Relaxed)) % FOCUSES.len()],
+            Focus::unpack(shared.focus.load(Ordering::Relaxed)),
             Extras::unpack(shared.extras.load(Ordering::Relaxed)),
         );
         let started = Instant::now();
@@ -306,12 +334,12 @@ fn run(shared: &Shared, notify: impl Fn()) {
         }
         let interval = shared.interval.load(Ordering::Relaxed);
         let pace = (interval > 0).then(|| Duration::from_millis(interval.into()));
-        let report = source.diagnose(pace, is_tab_due);
-        let has_report = report.is_some();
-        if has_report {
-            *shared.report.lock().unwrap_or_else(PoisonError::into_inner) = report;
+        let leaks = source.watch_leaks(is_tab_due);
+        let has_leaks = leaks.is_some();
+        if let Some(leaks) = leaks {
+            shared.tell_leaks(leaks);
         }
-        if is_tab_due || has_report {
+        if is_tab_due || has_leaks {
             notify();
         }
         let is_opened = source.open_counters();
@@ -331,11 +359,9 @@ fn run(shared: &Shared, notify: impl Fn()) {
             // Bộ đếm vừa mở chỉ mới có mốc; đọc lại ngay thì số rất nhiễu.
             tab_at = tab_at.map(|at| at.max(Instant::now() + SECOND_READ));
         }
-        let next = [tab_at, source.diagnose_at(pace)];
-        let next = next.into_iter().flatten().min();
-        is_woken = shared
-            .event
-            .wait(next.map(|at| at.saturating_duration_since(Instant::now())));
+        let next = tab_at.map_or(source.leaks_at, |at| at.min(source.leaks_at));
+        let left = next.saturating_duration_since(Instant::now());
+        is_woken = shared.event.wait(Some(left));
     }
 }
 
@@ -371,9 +397,9 @@ struct SourceOfTicks {
     facts: Option<Arc<Facts>>,
     /// Chỉ có khi tab Hiệu năng đang mở.
     performance: Option<performance::Reader>,
-    watcher: Watcher,
-    /// Đã báo là đang tạm dừng.
-    is_paused: bool,
+    leaks: leak::Tracker,
+    /// Lúc lấy mẫu kế tiếp để tìm app rò rỉ.
+    leaks_at: Instant,
     /// Số lần đọc từ khi mở, hiện lại cửa sổ hoặc đổi tab.
     reads: u32,
 }
@@ -455,8 +481,8 @@ impl SourceOfTicks {
             started: Instant::now(),
             facts: None,
             performance: None,
-            watcher: Watcher::default(),
-            is_paused: false,
+            leaks: leak::Tracker::default(),
+            leaks_at: Instant::now() + leak_pace(),
             reads: 0,
         }
     }
@@ -466,7 +492,6 @@ impl SourceOfTicks {
         self.performance = None;
         self.network = None;
         self.gpu = None;
-        self.watcher.forget();
         self.reads = 0;
     }
 
@@ -492,7 +517,6 @@ impl SourceOfTicks {
         if self.extras.is_compact {
             self.counters = None;
             self.has_opened_counters = false;
-            self.watcher.forget();
         }
         if !self.extras.network {
             self.network = None;
@@ -526,14 +550,14 @@ impl SourceOfTicks {
         if self.reads < 2 && self.view.has_processes() {
             return false;
         }
+        if self.view != View::Processes {
+            return false;
+        }
         let mut is_opened = false;
         if !self.extras.is_compact && !self.has_opened_counters {
             self.has_opened_counters = true;
             self.counters = Counters::new();
             is_opened = true;
-        }
-        if self.view != View::Processes {
-            return is_opened;
         }
         if self.is_elevated && !self.has_cleaned {
             // App từng bị tắt ngang khi đang bật cột Mạng thì phiên cũ vẫn còn.
@@ -551,57 +575,24 @@ impl SourceOfTicks {
         is_opened
     }
 
-    /// Lúc phải tự thức dậy để chẩn đoán. Tab có đọc tiến trình thì chẩn đoán đi cùng nhịp của tab.
-    fn diagnose_at(&self, pace: Option<Duration>) -> Option<Instant> {
-        let is_alone = !self.view.has_processes() && self.has_opened_counters;
-        pace.filter(|_| is_alone).map(|pace| self.watcher.due(pace))
-    }
-
-    /// `pace` là khoảng cách giữa hai lần đọc, `None` là đang tạm dừng.
-    fn diagnose(&mut self, pace: Option<Duration>, is_tab_read: bool) -> Option<Report> {
-        let Some(pace) = pace else {
-            self.watcher.forget();
-            let is_new = !std::mem::replace(&mut self.is_paused, true);
-            return is_new.then(|| Report {
-                is_paused: true,
-                ..Report::default()
-            });
-        };
-        self.is_paused = false;
-        // Bộ đếm mở sau lần đọc đầu, để danh sách hiện nhanh.
-        if !self.has_opened_counters || !self.watcher.is_due(pace) {
+    /// Lấy một mẫu khi đến giờ. `is_tab_read` là tab vừa đọc danh sách ở nhịp này. Trả về danh sách app
+    /// rò rỉ khi nó vừa đổi.
+    fn watch_leaks(&mut self, is_tab_read: bool) -> Option<Vec<Leak>> {
+        if Instant::now() < self.leaks_at {
             return None;
         }
+        let pace = leak_pace();
+        self.leaks_at = Instant::now() + pace;
+        let just_read = self.before.as_ref().map(|(snapshot, _)| snapshot);
         let own;
-        let snapshot = if self.view.has_processes() {
-            if !is_tab_read {
-                return None;
+        let snapshot = match just_read.filter(|_| is_tab_read && self.view.has_processes()) {
+            Some(snapshot) => snapshot,
+            None => {
+                own = self.reader.read().ok()?;
+                &own
             }
-            self.before.as_ref()?.0.clone()
-        } else {
-            own = self.reader.read().ok()?;
-            own
         };
-        if self.view != View::Processes
-            && let Some(counters) = &self.counters
-        {
-            self.watcher.add_load(counters.read());
-        }
-        self.read_services();
-        self.learn(&snapshot.processes);
-        let (known, services) = (&self.known, &self.services);
-        self.watcher.tick(&snapshot, self.threads, pace, |index| {
-            let process = &snapshot.processes[index];
-            let info = known.get(&process.key);
-            Known {
-                group: match info {
-                    Some(info) => info.group.clone(),
-                    None => group::key(process, None),
-                },
-                path: info.and_then(|info| info.path.clone()),
-                services: services.get(&process.key.pid).map(|s| s.titles.clone()),
-            }
-        })
+        self.leaks.add(snapshot, pace)
     }
 
     fn read(&mut self, interval: Duration) -> std::result::Result<Data, String> {
@@ -623,9 +614,15 @@ impl SourceOfTicks {
                     Err(error) => Err(error.message()),
                 };
             }
-            View::Slow | View::Boost => {
+            View::Connections => {
                 self.reads = self.reads.saturating_add(1);
-                return Ok(Data::Nothing);
+                let processes = self.reader.read()?.processes;
+                let (list, unread) = connection::all(&processes)?;
+                return Ok(Data::Connections(list, unread));
+            }
+            View::Files => {
+                self.reads = self.reads.saturating_add(1);
+                return Ok(Data::Files);
             }
             _ => {}
         }
@@ -663,11 +660,8 @@ impl SourceOfTicks {
         // Lần đọc đầu sau khi hiện lại chỉ làm mốc, vì số của nó tính cả quãng đã ẩn.
         let is_disk_loading = !self.has_opened_counters || self.reads == 1;
         let disk = self.counters.as_ref().and_then(|counters| {
-            let load = counters.read();
-            let disks = load.disks.iter().flatten();
-            let busiest = disks.map(|disk| disk.busy).reduce(f64::max);
-            self.watcher.add_load(load);
-            busiest
+            let disks = counters.read()?;
+            disks.into_iter().map(|(_, busy)| busy).reduce(f64::max)
         });
         let network = match &mut self.network {
             None => Shares::Waiting,
@@ -916,7 +910,7 @@ mod tests {
     fn next(worker: &Worker, ready: &mpsc::Receiver<()>) -> Data {
         loop {
             ready.recv_timeout(Duration::from_secs(20)).unwrap();
-            // Có lần báo chỉ mang kết quả chẩn đoán.
+            // Có lần báo chỉ mang danh sách app rò rỉ.
             if let Some(data) = worker.take() {
                 return data.unwrap();
             }
@@ -992,54 +986,37 @@ mod tests {
         while !matches!(next(&worker, &ready), Data::Startup(_)) {}
     }
 
-    /// Ở tab nào và tốc độ nào thì chẩn đoán cũng phải ra kết quả, và phải thấy một luồng chạy hết sức.
     #[test]
-    fn chan_doan_o_moi_tab() {
-        use std::sync::atomic::AtomicBool;
-        let is_done = Arc::new(AtomicBool::new(false));
-        let busy = {
-            let is_done = is_done.clone();
-            thread::spawn(move || while !is_done.load(Ordering::Relaxed) {})
-        };
-        for (view, interval) in [
-            (View::Processes, 500),
-            (View::Slow, 1000),
-            (View::Services, 4000),
-            (View::Performance, 1000),
-        ] {
-            let (send, ready) = mpsc::channel();
-            let worker = Worker::start(interval, view, Extras::default(), move || {
-                let _ = send.send(());
-            })
-            .unwrap();
-            let started = Instant::now();
-            let own = std::env::current_exe().unwrap();
-            let own = own.to_string_lossy().to_lowercase();
-            loop {
-                assert!(started.elapsed().as_secs() < 40, "{view:?}");
-                let _ = ready.recv_timeout(Duration::from_secs(20));
-                let Some(report) = worker.take_report() else {
-                    continue;
-                };
-                assert!(report.unread.is_empty(), "{view:?}: {:?}", report.unread);
-                let is_found = report
-                    .findings
-                    .iter()
-                    .any(|finding| finding.app.as_deref() == Some(own.as_str()));
-                if is_found {
-                    println!("{view:?}: {:?} {:?}", started.elapsed(), report.findings);
-                    assert!(started.elapsed().as_secs() >= 8, "{view:?}: quá sớm");
-                    break;
-                }
-            }
-            worker.set_interval(0);
-            while !worker.take_report().is_some_and(|report| report.is_paused) {
-                let _ = ready.recv_timeout(Duration::from_secs(1));
-                assert!(started.elapsed().as_secs() < 60);
-            }
+    fn ket_noi_va_file() {
+        let (send, ready) = mpsc::channel();
+        let worker = Worker::start(500, View::Connections, Extras::default(), move || {
+            let _ = send.send(());
+        })
+        .unwrap();
+        while !matches!(next(&worker, &ready), Data::Connections(list, _) if !list.is_empty()) {}
+        worker.show(View::Files);
+        while !matches!(next(&worker, &ready), Data::Files) {}
+        // Tab này chỉ tìm lại khi được bảo.
+        assert!(ready.recv_timeout(Duration::from_secs(2)).is_err());
+        worker.refresh();
+        assert!(matches!(next(&worker, &ready), Data::Files));
+    }
+
+    /// Số handle thật của tiến trình này tăng dần thì phải báo; đồng hồ được tua nhanh.
+    #[test]
+    fn thay_ro_ri_that() {
+        let mut reader = Reader::new();
+        let mut tracker = leak::Tracker::default();
+        let (mut held, mut found) = (Vec::new(), Vec::new());
+        for minute in 0..60 {
+            held.extend((0..40).map(|_| Event::new().unwrap()));
+            let mut snapshot = reader.read().unwrap();
+            snapshot.at = leak::EVERY * minute;
+            found = tracker.add(&snapshot, leak::EVERY).unwrap_or(found);
         }
-        is_done.store(true, Ordering::Relaxed);
-        busy.join().unwrap();
+        let own = found.iter().find(|leak| leak.key.pid == std::process::id());
+        println!("{}", own.unwrap().text());
+        assert_eq!(own.unwrap().kind, leak::Kind::Handles);
     }
 
     #[test]

@@ -34,8 +34,8 @@ fn glyph(view: View) -> u16 {
         View::Users => 0xE716,
         View::Details => 0xE8E4,
         View::Services => 0xE713,
-        View::Slow => 0xE946,
-        View::Boost => 0xE945,
+        View::Connections => 0xE774,
+        View::Files => 0xE72E,
     }
 }
 

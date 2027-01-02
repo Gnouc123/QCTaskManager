@@ -106,7 +106,7 @@ try {
     Assert "Mở đúng tab đã chọn" ((Current-Tab) -eq 2 -and [Tabs]::IsWindowVisible((Item 108))) "tab $(Current-Tab)"
     Show-Tab 7
     Close-Own; Open-Own
-    Assert "Vẫn mở tab đã chọn dù tab dùng cuối là Tăng tốc" ((Current-Tab) -eq 2) "tab $(Current-Tab)"
+    Assert "Vẫn mở tab đã chọn dù tab dùng cuối là File bị giữ" ((Current-Tab) -eq 2) "tab $(Current-Tab)"
     Show-Tab 7
     Command 240 # Tab dùng lần cuối
     Close-Own; Open-Own

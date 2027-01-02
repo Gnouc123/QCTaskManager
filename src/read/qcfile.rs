@@ -14,9 +14,8 @@ use windows::core::{PCWSTR, w};
 
 use super::path;
 use crate::model::rules;
-use crate::model::tweak::Value;
 use crate::win::link::known_folder;
-use crate::win::registry::{self, Hive};
+use crate::win::registry::{self, Hive, Value};
 
 /// Cửa sổ ẩn của `qcfile.exe --canh`, phần chạy nền chuyển cửa sổ Explorer sang QCfile.
 pub const WATCHER: PCWSTR = w!("QCfileCanh");

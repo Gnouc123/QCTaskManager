@@ -11,7 +11,8 @@ Các mục A nhắc trong file là phần dành cho chủ dự án, chỉ mục 
 | Yêu cầu số 1 | Nhẹ và nhanh hơn Task Manager |
 | Thay Task Manager | Thay hẳn, cùng thứ tự tab và cách dùng, tab nằm ở cột trái (đổi ngày 29/12/2026), xóa `taskmgr.exe` gốc |
 | Tab Lịch sử ứng dụng | Bỏ |
-| Tab Tăng tốc | Có, gồm: nguồn hiệu năng cao, giảm hiệu ứng hình ảnh, tắt ghi hình game, tạm dừng Windows Update, tắt bảo vệ nhân Windows |
+| Tab Vì sao chậm, tab Tăng tốc | Có ở bản 0.7.0 đến 1.4.0, bỏ hẳn từ 1.5.0 (chủ dự án chọn ngày 02/01/2027) |
+| Thêm ở 1.5.0 | Sức khỏe ổ đĩa, Kết nối mạng, báo app rò rỉ tài nguyên, file đang bị app nào giữ |
 | Nơi build | GitHub, repo public |
 | Giấy phép | GPL-2.0-or-later |
 | Phạm vi 1.0.0 | Làm đủ, có nút đóng app |
@@ -39,8 +40,8 @@ Người dùng gọi là "chủ dự án", không biết lập trình. Ký hiệ
 
 0. **Nhẹ và nhanh hơn Task Manager là yêu cầu cao nhất, đứng trên mọi tính năng.** Tiêu chí ở mục B3. Tính năng làm rớt một dòng "bắt buộc" thì tối ưu, chuyển sang mặc định tắt, hoặc bỏ và báo chủ dự án. Không nới tiêu chí để cho qua. Không báo "nhẹ hơn" khi chưa có số đo trên máy đích.
 1. Mỗi phiên làm **một** giai đoạn ở mục B9. Đạt hết tiêu chí mới sang giai đoạn sau.
-2. App **chỉ đọc**, trừ đúng ba nhóm: các hành động liệt kê ở mục B6, thay và xóa Task Manager ở mục B8a, năm mục Tăng tốc ở mục B8b. Không tự làm việc nào trong đó khi người dùng chưa bấm. Không kết nối mạng, không chạy ngầm. Không thêm mục Tăng tốc mới khi chủ dự án chưa đồng ý, đặc biệt là loại trừ Defender, sửa hosts, chặn menu Start.
-3. Mọi lệnh đóng tiến trình nằm trong `src/act/`. Thêm bài thử quét mã nguồn, báo lỗi nếu nơi khác gọi `TerminateProcess` hoặc gửi `WM_CLOSE` cho app khác (mẫu: `tests/delete_guard.rs` của app trước). Bài thử tương tự cho ghi registry và đổi cài đặt: chỉ được ở `src/tweak/`, `src/replace/` và `src/act/`.
+2. App **chỉ đọc**, trừ đúng hai nhóm: các hành động liệt kê ở mục B6, thay và xóa Task Manager ở mục B8a. Không tự làm việc nào trong đó khi người dùng chưa bấm. Không kết nối mạng, không chạy ngầm.
+3. Mọi lệnh đóng tiến trình nằm trong `src/act/`. Thêm bài thử quét mã nguồn, báo lỗi nếu nơi khác gọi `TerminateProcess` hoặc gửi `WM_CLOSE` cho app khác (mẫu: `tests/delete_guard.rs` của app trước). Bài thử tương tự cho ghi registry và đổi cài đặt: chỉ được ở `src/replace/` và `src/act/`.
 4. Khi phát triển, chỉ đóng tiến trình do chính bài thử mở ra. Không thử trên app của chủ dự án. Việc xóa hay thay `taskmgr.exe` chỉ được thử trên máy ảo. Bài thử ghi registry chỉ chạy trên máy ảo GitHub, hoặc trên một khóa thử riêng trong `HKCU\Software\QCTaskManager\Test`; không đổi cài đặt thật của máy chủ dự án.
 5. Không đoán API hay ý nghĩa một tiến trình. Tra tài liệu Microsoft; không tra được thì ghi `// CHƯA XÁC MINH`, không bật, và báo. Ngoại lệ thứ nhất: hai lệnh `NtQuerySystemInformation` nêu ở mục B5, được bật khi bài thử đối chiếu ở đó đạt. Ngoại lệ thứ hai, chủ dự án đồng ý ngày 01/01/2027: hai hàm 135, 136 của `uxtheme.dll` và tên `DarkMode_Explorer`, chỉ để làm tối thực đơn và thanh cuộn (`src/ui/dark.rs`); thiếu thì để sáng.
 6. Đọc lỗi thì hiện "Không đọc được", **không hiện 0**. Số 0 giả làm kết luận sai.
@@ -62,7 +63,7 @@ Người dùng gọi là "chủ dự án", không biết lập trình. Ký hiệ
 
 Hệ quả cần nhớ: CPU có 4 luồng nên một app đơn luồng chạy hết sức chỉ hiện **25%**. Ngưỡng CPU phải tính theo số luồng, không đặt cứng 50% hay 80%.
 
-Ổ là SSD nên luật 7 (phản hồi chậm) mà hiện thường xuyên thì đáng chú ý, không coi là bình thường như HDD.
+Ổ là SSD nên phản hồi chậm thường xuyên thì đáng chú ý, không coi là bình thường như HDD.
 
 ## B3. Hiệu năng: phải thắng Task Manager [ĐO]
 
@@ -72,7 +73,7 @@ Hệ quả cần nhớ: CPU có 4 luồng nên một app đơn luồng chạy h�
 | RAM riêng, tab Tiến trình | Ít hơn Task Manager | ≤ 50% của Task Manager và ≤ 15 MB |
 | CPU khi mở, làm mới 1 giây, tab Tiến trình | Ít hơn Task Manager | ≤ 50% của Task Manager và ≤ 1% toàn máy |
 | CPU khi mở, tab Hiệu năng và Chi tiết | Ít hơn cùng tab của Task Manager | ≤ 1% toàn máy |
-| CPU khi thu nhỏ | Không nhiều hơn Task Manager | 0%, vì dừng đọc hẳn |
+| CPU khi thu nhỏ | Không nhiều hơn Task Manager | Gần 0%: chỉ đọc danh sách tiến trình mỗi phút một lần để tìm app rò rỉ (mục B8b) |
 | Cuộn, đổi tab, sắp xếp | Không giật | Mỗi lần ≤ 50 ms |
 | File exe | | ≤ 2 MB |
 
@@ -94,7 +95,7 @@ Mục tiêu là đích phấn đấu, chưa có số đo nào chứng minh. Cộ
 4. **Icon và tên file chỉ đọc cho dòng đang nhìn thấy**, một lần cho mỗi đường dẫn.
 5. **Không cấp phát lại mỗi nhịp:** dùng lại vùng nhớ đọc tiến trình, bảng và chuỗi.
 6. Biểu đồ vẽ GDI vào một ảnh đệm, mỗi nhịp vẽ một lần, không hoạt ảnh.
-7. Thu nhỏ hoặc bị che hết thì dừng vẽ; thu nhỏ thì dừng cả đọc.
+7. Thu nhỏ hoặc bị che hết thì dừng vẽ; thu nhỏ thì dừng cả đọc, trừ một lần mỗi phút để tìm app rò rỉ.
 8. Mỗi giai đoạn dán bảng so với giai đoạn trước. RAM hoặc CPU tăng trên 10% thì phải giải thích.
 
 ## B4. Công nghệ và cấu trúc
@@ -108,29 +109,27 @@ src/
   main.rs      khởi động, một cửa sổ duy nhất
   read/        đọc số liệu từ Windows, chỉ đọc
     process.rs   danh sách tiến trình
-    counters.rs  PDH: ổ đĩa, RAM, driver
+    counters.rs  PDH: ổ đĩa
+    connection.rs, health.rs, holder.rs   kết nối mạng, sức khỏe ổ, app giữ file
     system.rs    CPU, RAM, thời gian mở máy, dung lượng ổ C
     window.rs    cửa sổ đang mở, cửa sổ treo
     service.rs   dịch vụ và tên theo PID
     net.rs, gpu.rs, startup.rs, session.rs   chỉ chạy khi tab hoặc cột của nó đang mở
   model/       tính %, gộp nhóm, sắp xếp (không gọi Windows)
-  diagnose/    luật "vì sao chậm" (không gọi Windows)
   act/         nơi DUY NHẤT được đóng tiến trình, đổi dịch vụ, app khởi động
   replace/     bật, tắt việc thay Task Manager
-  tweak/       năm mục Tăng tốc và hoàn tác
   ui/          cửa sổ, 8 tab, biểu đồ, hộp thoại
   win/         bọc handle, đọc phiên bản file, icon
-data/tien-trinh.txt   giải thích tiến trình thường gặp
 tests/
 ```
 
-`model` và `diagnose` nhận dữ liệu vào, trả kết quả ra, nên thử được trên Linux mà không cần Windows.
+`model` nhận dữ liệu vào, trả kết quả ra, nên thử được trên Linux mà không cần Windows.
 
-**Luồng chạy:** một luồng đọc, một luồng giao diện. Tốc độ làm mới như Task Manager: Nhanh 0,5 giây, Thường 1 giây (mặc định), Chậm 4 giây, Tạm dừng, và F5 để làm mới ngay. Luồng đọc chờ bằng `WaitForSingleObject` trên một event, đọc xong thì gửi kết quả qua `PostMessageW`. Thu nhỏ cửa sổ thì dừng đọc. Mở lại thì đọc ngay để làm mốc mới, xóa bộ đếm nhịp cũ và hiện "Đang đo, còn N giây" cho tới khi đủ 5 nhịp chẩn đoán; không hiện lại kết luận cũ và không nói "Không thấy gì" khi chưa đo xong. Đọc trong luồng giao diện làm cuộn bị giật [WR `data/gather.rs`].
+**Luồng chạy:** một luồng đọc, một luồng giao diện. Tốc độ làm mới như Task Manager: Nhanh 0,5 giây, Thường 1 giây (mặc định), Chậm 4 giây, Tạm dừng, và F5 để làm mới ngay. Luồng đọc chờ bằng `WaitForSingleObject` trên một event, đọc xong thì gửi kết quả qua `PostMessageW`. Thu nhỏ cửa sổ thì dừng đọc. Mở lại thì đọc ngay để làm mốc mới. Đọc trong luồng giao diện làm cuộn bị giật [WR `data/gather.rs`].
 
 **Build.** Chính: GitHub Actions trên máy Windows, repo public. Dự phòng khi GitHub từ chối chạy: build trên Linux, đích `x86_64-pc-windows-gnu` với `gcc-mingw-w64-x86-64`. Cấu hình của app trước có thể viết riêng cho MSVC (cờ link, nhúng manifest và icon), nên giai đoạn 0 phải kiểm tra exe có đủ icon, manifest, thông tin phiên bản, và chỉ nạp DLL từ System32. Bài thử Windows: `cargo test --no-run` tạo exe thử, gửi kèm một file `.bat` chạy hết và ghi kết quả ra file văn bản. Không coi kết quả chạy trên Wine là đạt.
 
-**Không lưu lịch sử ra đĩa.** Chỉ giữ 60 giây gần nhất trong RAM.
+**Không lưu lịch sử ra đĩa.** Chỉ giữ 60 giây gần nhất của biểu đồ và 12 mốc của phần tìm rò rỉ trong RAM.
 
 ## B5. Lấy từng con số ở đâu
 
@@ -140,17 +139,18 @@ tests/
 | CPU toàn máy | `GetSystemTimes`, lấy hiệu hai lần đọc | Kernel đã gồm idle: bận = kernel + user − idle |
 | % CPU một tiến trình | Hiệu (kernel + user) ÷ (thời gian trôi × số luồng CPU) | Khóa theo PID **và** giờ tạo, vì Windows dùng lại PID |
 | RAM còn trống | `GlobalMemoryStatusEx` | |
-| Mức cam kết bộ nhớ | `GetPerformanceInfo` | Dùng cho luật 10. Gần giới hạn thì app dễ bị tắt đột ngột |
-| Đọc trang nhớ từ ổ đĩa | PDH `\Memory\Pages Input/sec` | Dấu hiệu máy đang lấy ổ đĩa bù RAM |
 | Ổ đĩa bận bao nhiêu % | PDH `\PhysicalDisk(*)\% Idle Time`, lấy 100 trừ đi | Không dùng `% Disk Time`, số này vượt quá thực tế khi có nhiều yêu cầu cùng lúc [WR `perf/disk.rs`]. Lấy ổ bận nhất, bỏ `_Total` |
 | Ổ đĩa là SSD hay HDD | `DeviceIoControl` với `IOCTL_STORAGE_QUERY_PROPERTY`, `StorageDeviceSeekPenaltyProperty`, mở `\\.\PhysicalDriveN` với quyền truy cập 0 | Đọc một lần. Số N và chữ ổ lấy từ tên bộ đếm PDH (ví dụ `0 C:`). Ổ không trả lời thì ghi "Không rõ loại ổ" |
-| Ổ đĩa phản hồi chậm | PDH `\PhysicalDisk(*)\Avg. Disk sec/Transfer` × 1000 | Đơn vị ms |
-| Driver ngốn CPU | PDH `\Processor Information(_Total)\% DPC Time` và `\% Interrupt Time` | Chỉ có tổng, không có tên driver |
+| Ổ đĩa phản hồi chậm | PDH `\PhysicalDisk(*)\Avg. Disk sec/Transfer` × 1000 | Đơn vị ms. Chỉ ở tab Hiệu năng |
+| Sức khỏe ổ NVMe | `IOCTL_STORAGE_QUERY_PROPERTY`, `StorageDeviceProtocolSpecificProperty`, trang nhật ký `NVME_LOG_PAGE_HEALTH_INFO` | Mở ổ với quyền truy cập 0. Chỉ đọc ổ đang mở trong tab Hiệu năng, 60 giây một lần |
+| Sức khỏe ổ SATA | `IOCTL_STORAGE_PREDICT_FAILURE`: ổ tự báo sắp hỏng, kèm 512 byte "của hãng" | 512 byte đó đọc theo bảng SMART, chỉ khi đúng tổng kiểm tra. Tuổi thọ chỉ hiện với hãng mà `drivedb.h` của smartmontools ghi rõ số thuộc tính |
+| Kết nối mạng | `GetExtendedTcpTable`, `GetExtendedUdpTable`, IPv4 và IPv6 | Chỉ khi mở tab Kết nối mạng, 2 giây một lần |
+| App giữ file | Restart Manager: `RmRegisterResources`, `RmGetList` | Chỉ khi người dùng đưa file vào. Không bao giờ gọi `RmShutdown`. Không thấy driver. Thư mục thì hỏi tối đa 5000 file bên trong |
 | Cửa sổ treo | `EnumWindows` + `IsHungAppWindow` | Windows coi là treo sau 5 giây không phản hồi |
 | Dịch vụ trong `svchost` | `EnumServicesStatusExW`, đọc 10 giây một lần | Chỉ xem |
 | Đường dẫn file | `QueryFullProcessImageNameW`, nhớ theo PID + giờ tạo | Không đọc lại mỗi nhịp. Tiến trình hệ thống bị từ chối khi không có quyền quản trị, xem "Về đường dẫn" bên dưới |
 | Tên app, hãng | Thông tin phiên bản trong exe | Dùng lại `win/file_info.rs` của app trước, thêm `FileDescription` |
-| CPU trên tab Hiệu năng | PDH `\Processor Information(_Total)\% Processor Utility`, chặn ở 100% | Để gần số của Task Manager. Các luật ở mục B8 vẫn dùng `GetSystemTimes` |
+| CPU trên tab Hiệu năng | PDH `\Processor Information(_Total)\% Processor Utility`, chặn ở 100% | Để gần số của Task Manager. Tab Tiến trình dùng `GetSystemTimes` |
 | Tốc độ CPU hiện tại | Xung cơ bản × PDH `\Processor Information(_Total)\% Processor Performance` | |
 | Bộ nhớ đệm, đã sửa đổi, cam kết | `GetPerformanceInfo`, PDH nhóm `\Memory\` | Chỉ khi mở mục RAM |
 | Mạng theo card | `GetIfTable2`, hiệu byte hai lần đọc | Bỏ card ảo và card ngắt |
@@ -160,7 +160,7 @@ tests/
 | App khởi động | Khóa `Run`, thư mục Startup, trạng thái ở `StartupApproved`; đối chiếu với Task Manager thật ở mỗi lượt CI | Chỉ khi mở tab Khởi động, 10 giây một lần. App cài từ Microsoft Store: // CHƯA XÁC MINH nơi lưu, chưa hiện |
 | Dung lượng ổ C | `GetDiskFreeSpaceExW`, 60 giây một lần | |
 
-**Về `NtQuerySystemInformation`.** Một lần gọi đủ số cho mọi tiến trình, không phải mở từng cái, và có cả tiến trình mà app không đủ quyền mở. Đổi lại Microsoft ghi rằng hàm này có thể thay đổi ở bản Windows sau, và một số trường không có trong tài liệu: byte 8 là RAM riêng, byte 16 là số lần lỗi trang cứng, byte 32, 40, 48 là giờ tạo, thời gian user, thời gian kernel, byte 232 và 240 là số byte đọc và ghi (theo khai báo của crate `ntapi`, bản 64-bit). Vì vậy bắt buộc:
+**Về `NtQuerySystemInformation`.** Một lần gọi đủ số cho mọi tiến trình, không phải mở từng cái, và có cả tiến trình mà app không đủ quyền mở. Đổi lại Microsoft ghi rằng hàm này có thể thay đổi ở bản Windows sau, và một số trường không có trong tài liệu: byte 8 là RAM riêng, byte 16 là số lần lỗi trang cứng, byte 96 là số handle, byte 32, 40, 48 là giờ tạo, thời gian user, thời gian kernel, byte 232 và 240 là số byte đọc và ghi (theo khai báo của crate `ntapi`, bản 64-bit). Vì vậy bắt buộc:
 - Tự khai báo struct `repr(C)` và kiểm tra kích thước phần đầu là 256 byte lúc biên dịch.
 - Kiểm tra cả vị trí từng trường dùng tới lúc biên dịch (`offset_of!`).
 - Có bài thử đối chiếu tiến trình của chính mình: giờ với `GetProcessTimes`, đọc ghi với `GetProcessIoCounters`, bộ nhớ cam kết (byte 200) với `PrivateUsage` của `GetProcessMemoryInfo`.
@@ -177,9 +177,9 @@ tests/
 
 **Về cửa sổ.** App từ Microsoft Store có khung cửa sổ thuộc `ApplicationFrameHost.exe`. Phải tìm cửa sổ con `Windows.UI.Core.CoreWindow` để lấy PID thật, không thì app báo sai thủ phạm và đóng nhầm. Bỏ qua cửa sổ lớp `Ghost` mà Windows dựng thay cho cửa sổ treo (// CHƯA XÁC MINH, kiểm tra ở giai đoạn 2).
 
-**Về PDH.** Dùng `PdhAddEnglishCounterW` để chạy được ở Windows mọi ngôn ngữ. Lần thu đầu tiên chỉ làm mốc. Mở PDH lần đầu có thể mất vài trăm ms nên phải làm ở luồng đọc. Bộ đếm hỏng thì hiện "Không đọc được số ổ đĩa" và bỏ qua luật liên quan.
+**Về PDH.** Dùng `PdhAddEnglishCounterW` để chạy được ở Windows mọi ngôn ngữ. Lần thu đầu tiên chỉ làm mốc. Mở PDH lần đầu có thể mất vài trăm ms nên phải làm ở luồng đọc. Bộ đếm hỏng thì hiện "Không đọc được số ổ đĩa".
 
-**Đọc ghi không phải lúc nào cũng là ổ đĩa.** Số byte của một tiến trình gồm cả đọc từ bộ nhớ đệm và thiết bị khác. Đặt tên cột là **"Đọc/ghi"**, không phải "Ổ đĩa", và khi chỉ thủ phạm thì viết "Đọc ghi nhiều nhất", không viết "Do".
+**Đọc ghi không phải lúc nào cũng là ổ đĩa.** Số byte của một tiến trình gồm cả đọc từ bộ nhớ đệm và thiết bị khác. Đặt tên cột là **"Đọc/ghi"**, không phải "Ổ đĩa".
 
 **Gộp nhóm:** theo đường dẫn exe đầy đủ, để hai file trùng tên ở hai nơi không bị gộp. Không đọc được đường dẫn thì theo tên. Riêng `svchost.exe` không gộp, mỗi dòng ghi tên dịch vụ bên trong.
 
@@ -195,6 +195,7 @@ tests/
 7. **Bật, tắt app khởi động:** cách làm và hoàn tác lấy từ app trước.
 8. **Chạy, dừng, khởi động lại dịch vụ:** hỏi trước, kể tên các dịch vụ phụ thuộc sẽ dừng theo. Dịch vụ không nhận lệnh dừng thì khóa nút. Không đổi kiểu khởi động của dịch vụ. Cần quyền quản trị.
 9. **Ngắt kết nối, đăng xuất người dùng:** `WTSDisconnectSession`, `WTSLogoffSession`. Đăng xuất phải hỏi và báo file chưa lưu sẽ mất.
+10. **Ngắt một kết nối mạng** (từ 1.5.0, `src/act/connection.rs`): `SetTcpEntry`. Hỏi trước, nút mặc định là **Hủy**. Đọc lại bảng kết nối ngay trước khi ngắt, khác hai đầu hoặc khác tiến trình thì dừng. Windows chỉ cho ngắt TCP IPv4 và cần quyền quản trị.
 
 **QCfile** (từ 1.2.0, `src/read/qcfile.rs`): phần chạy nền `qcfile.exe --canh` được chừa lại khi đóng cả nhóm. QCfile đang làm dở việc với file thì báo là nó làm nốt rồi tự thoát, không mời buộc đóng. Chỉ hỏi QCfile lúc người dùng bấm đóng, không hỏi theo nhịp đọc.
 
@@ -222,49 +223,25 @@ WinRust tắt thẳng một tiến trình khi bấm "End task" và chỉ hỏi k
 
 ## B7. Quyền quản trị
 
-Mở app bằng quyền thường, không hỏi UAC. Danh sách và số liệu dự kiến có đủ; đường dẫn của tiến trình hệ thống phải lấy bằng cách phụ ở mục B5 (kiểm tra cả hai ở giai đoạn 1). Chỉ cần quyền cao khi đóng app đang chạy quyền cao, đổi dịch vụ, bật cột mạng theo app, bật thay Task Manager, và ba mục Tăng tốc ghi vào HKLM. Với việc đóng app: hiện nút **Mở lại với quyền quản trị** (`ShellExecuteW` với `runas`).
+Mở app bằng quyền thường, không hỏi UAC. Danh sách và số liệu dự kiến có đủ; đường dẫn của tiến trình hệ thống phải lấy bằng cách phụ ở mục B5 (kiểm tra cả hai ở giai đoạn 1). Chỉ cần quyền cao khi đóng app đang chạy quyền cao, đổi dịch vụ, bật cột mạng theo app, ngắt kết nối mạng, và bật thay Task Manager. Với việc đóng app: hiện nút **Mở lại với quyền quản trị** (`ShellExecuteW` với `runas`).
 
 Không làm theo WinRust ở điểm này: họ tạo tác vụ để app luôn chạy quyền cao mà không hỏi UAC. Cách đó tiện nhưng nếu file exe bị thay thì kẻ thay cũng có quyền cao.
 
-## B8. Tab "Vì sao chậm"
+## B8. Tab Kết nối mạng và tab File bị giữ
 
-### Nguyên tắc
-- Mỗi kết luận có bốn phần: **chuyện gì**, **thủ phạm**, **nên làm gì**, **nút** (nếu có).
-- **Một nhịp chẩn đoán luôn dài 2 giây**, không phụ thuộc tốc độ làm mới: làm mới 0,5 giây thì gộp 4 lần đọc, 1 giây thì gộp 2 lần, 4 giây thì một lần đọc tính là 2 nhịp. Tạm dừng thì không kết luận.
-- Phần này dùng lại số đã đọc cho tab đang mở, cộng một truy vấn PDH nhẹ. Đo thấy nặng thì chỉ chạy khi mở tab Vì sao chậm và bỏ dòng tóm tắt ở cuối cửa sổ.
-- Điều kiện phải đúng **5 nhịp liền** (10 giây) mới hiện, sai 3 nhịp liền (6 giây) mới tắt. Nhịp không đọc được thì đếm lại từ đầu. WinRust chỉ làm mượt CPU của tiến trình, còn ổ đĩa và driver xét theo từng nhịp nên có thể nhấp nháy [ĐX]. Riêng cửa sổ treo hiện sau 2 nhịp, vì Windows đã tự chờ 5 giây.
-- Hiện tối đa 4 kết luận, theo thứ tự luật: 1, 2, 10, 4, 5, 6, 7, 8. Luật 3 và 9 là **dòng nhắc** ở dưới, không tính là nguyên nhân: chỉ có chúng thì vẫn nói "Không thấy gì đang làm chậm máy". Máy 8 GB thường xuyên dùng trên 80% RAM nên không được coi đó là lỗi.
-- Tránh nói một chuyện hai lần:
-  - Luật 4 có nhóm chiếm từ nửa phần CPU đang dùng trở lên thì ẩn luật 5.
-  - Luật 6 và 7 cùng đúng thì gộp thành một mục.
-  - Luật 2 và 6 cùng đúng thì mục ổ đĩa ghi thêm "Có thể do thiếu RAM", vì lấy ổ đĩa bù RAM cũng làm ổ bận.
-- Không có gì thì nói "Không thấy gì đang làm chậm máy", kèm những thứ app không đo: mạng, nhiệt độ, card đồ họa.
+Tab "Vì sao chậm" (0.7.0 đến 1.4.0) đã bỏ cùng mọi luật, bảng giải thích tiến trình và phần đọc số của nó.
 
-### Luật ban đầu
-Ngưỡng ghi [WR] là của tác giả WinRust, không phải chuẩn của Microsoft. Mọi ngưỡng để ở một file và chỉnh lại ở giai đoạn 9 theo máy thật.
+**Kết nối mạng:** mỗi dòng một kết nối TCP hoặc một cổng đang mở: app, loại, địa chỉ máy này, địa chỉ đầu bên kia, trạng thái, PID. Không tra tên miền của địa chỉ, vì việc đó phải kết nối mạng (luật 2). Phần Windows không cho đọc thì ghi tên phần đó ở dòng trạng thái.
 
-| # | Chuyện gì | Điều kiện | Thủ phạm | Gợi ý cho người dùng |
-|---|---|---|---|---|
-| 1 | App không phản hồi | `IsHungAppWindow` đúng ở 2 nhịp liền nhau | App có cửa sổ đó | Chờ thêm hoặc đóng app |
-| 2 | Thiếu RAM, máy phải dùng ổ đĩa bù | RAM trống < 10% **và** `Pages Input/sec` > 200 [ĐX] | 3 nhóm dùng RAM riêng nhiều nhất | Đóng bớt app hoặc tab |
-| 3 | RAM gần đầy | RAM dùng ≥ 80% [WR], chưa tới mức luật 2 | Như trên | Chỉ nhắc, chưa cần làm gì |
-| 4 | Một app chiếm CPU | ≥ 80% **của một luồng**; máy này là 20% [ĐX] | Nhóm đó; `svchost` thì ghi tên dịch vụ | Theo bảng tiến trình bên dưới |
-| 5 | CPU đầy | Toàn máy ≥ 90% [WR] | 3 nhóm cao nhất | Chờ, hoặc đóng app không cần |
-| 6 | Ổ đĩa bận | Bận ≥ 90% [WR] | 3 nhóm đọc ghi nhiều nhất | Chờ nếu là việc của Windows |
-| 7 | Ổ đĩa phản hồi chậm | > 50 ms **và** bận > 50% [WR] | Không chỉ đích danh | HDD thì thường gặp; SSD thì nên kiểm tra sức khỏe ổ |
-| 8 | Driver ngốn CPU | DPC + ngắt ≥ 5% [WR] | "Không rõ driver nào" | Khởi động lại máy; vẫn còn thì cập nhật driver Wi-Fi, âm thanh, card đồ họa |
-| 9 | Ổ C sắp đầy | Trống < 10% [ĐX] | | Nút mở app trước để dọn |
-| 10 | Sắp hết bộ nhớ, app có thể bị tắt đột ngột | Mức cam kết ≥ 90% giới hạn [ĐX] | 3 nhóm có bộ nhớ cam kết lớn nhất (byte 200) | Lưu file đang làm, rồi đóng bớt app |
+**File bị giữ:** người dùng thả file hoặc thư mục vào cửa sổ ở bất kỳ tab nào, hoặc chọn bằng nút **Chọn file...**, hoặc thực đơn Tệp. Chọn một app trong kết quả thì nút thành **Đóng app**, dùng đúng đường đóng app ở mục B6. Windows không cho thả file từ cửa sổ thường vào app có quyền quản trị; lúc đó dùng nút chọn file.
 
-Dòng thông tin ở cuối trang: máy đã chạy bao lâu (`GetTickCount64`). Trên 7 ngày thì nhắc khởi động lại, và ghi rằng tắt máy rồi mở lại có thể không tính là khởi động lại khi Windows bật Fast Startup.
+## B8b. Báo app rò rỉ tài nguyên
 
-### Bảng giải thích tiến trình
-`data/tien-trinh.txt`, mỗi dòng: tên file, là gì, nên làm gì, được đóng không. Bắt đầu với khoảng 30 tên hay gặp: `MsMpEng` (Defender), `TiWorker` và `TrustedInstaller` (cập nhật Windows), `SearchIndexer`, `CompatTelRunner`, `WmiPrvSE`, `audiodg`, `spoolsv`, `RuntimeBroker`, `Memory Compression`, `System`. Mỗi dòng phải có link nguồn Microsoft trong chú thích. Không có nguồn thì để trống, app hiện "Chưa rõ tiến trình này là gì", không đoán.
-
-Chỉ dùng lời giải thích khi exe nằm trong thư mục Windows hoặc thư mục cài đúng của nó, để file giả tên không được giới thiệu là của Windows. Không biết đường dẫn (bước 4 ở mục B5) thì vẫn hiện lời giải thích nhưng mở đầu bằng "Theo tên file, có thể là...".
-
-### Trình bày
-Mỗi kết luận là một khối: dấu (!) hoặc (i), câu nói chuyện gì, thủ phạm, nên làm gì, nút. Có nút **Xem tiến trình** để nhảy sang tab Tiến trình và chọn đúng dòng. Kết luận nặng nhất cũng hiện ở dòng cuối cửa sổ tại mọi tab.
+- Mỗi phút lấy một mẫu, dùng lại danh sách mà tab vừa đọc nếu có. Cả khi cửa sổ thu nhỏ. Đóng app thì thôi, không chạy ngầm.
+- Theo dõi bộ nhớ cam kết, số handle, số luồng của từng tiến trình. Chia 60 phút thành 12 khoảng, chỉ giữ số **thấp nhất** của mỗi khoảng, nên lúc tăng vọt rồi trả lại không bị tính.
+- Báo khi tăng ở ít nhất 10 trong 11 bước, tổng mức tăng từ 25% trở lên và vượt ngưỡng (100 MB, 500 handle hoặc 50 luồng), và nửa sau góp ít nhất 30% mức tăng [ĐX].
+- Câu báo là "có dấu hiệu rò rỉ", không khẳng định là lỗi. Hiện ở dòng trạng thái mọi tab và sau tên app ở tab Tiến trình; bấm vào dòng trạng thái thì tới app đó.
+- Máy ngủ dậy thì đo lại từ đầu.
 
 ## B8c. Giao diện: dùng như Task Manager
 
@@ -278,10 +255,10 @@ Mỗi kết luận là một khối: dấu (!) hoặc (i), câu nói chuyện g�
 │  Người dùng   │ Ứng dụng (3)                                         │   │
 │  Chi tiết     │ > Trình duyệt (14)          12,1% 2.104 MB  0,3 MB/s │   │
 │  Dịch vụ      │   Soạn thảo                  0,4%   612 MB    0 MB/s │   │
-│  Vì sao chậm  │ Chạy nền (41)                                        │   │
-│  Tăng tốc     │   Antimalware Service        9,8%   214 MB   42 MB/s │   │
+│  Kết nối mạng │ Chạy nền (41)                                        │   │
+│  File bị giữ  │   Antimalware Service        9,8%   214 MB   42 MB/s │   │
 │               ╰──────────────────────────────────────────────────────╯   │
-│ [Ít chi tiết hơn] (!) Ổ đĩa C: bận 97%. Đọc ghi...          [Đóng app]   │
+│ [Ít chi tiết hơn] (!) abc.exe có dấu hiệu rò rỉ...          [Đóng app]   │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -343,31 +320,6 @@ Các bước lấy quyền, xóa và `sfc` với file này: // CHƯA XÁC MINH, 
 
 **Phải chạy được khi máy đang kẹt:** app không phụ thuộc Explorer để mở. Lỗi khởi động ở PDH, icon hay file cấu hình đều không được làm app thoát; vẫn phải hiện tab Tiến trình và lệnh Chạy tác vụ mới. Thử mở khi `explorer.exe` đã tắt và khi CPU đang 100%.
 
-## B8b. Tab Tăng tốc
-
-### Nguyên tắc
-- Mỗi mục có: trạng thái **đọc từ Windows** (không phải app nhớ), được gì, mất gì, nút Bật và nút Hoàn tác. Không có nút "Bật tất cả"; có nút **Hoàn tác tất cả**.
-- Trước khi đổi, lưu giá trị cũ, kể cả trường hợp "trước đó không có": mục máy lưu ở `HKLM\SOFTWARE\QCTaskManager\HoanTac`, mục người dùng lưu ở `HKCU\Software\QCTaskManager\HoanTac`. Lưu không được thì không đổi.
-- Hoàn tác trả đúng giá trị cũ, và chỉ khi giá trị hiện tại vẫn là cái app đã ghi. Đã bị nơi khác đổi thì hỏi.
-- Đổi xong đọc lại. Không khớp thì báo thất bại và trả về như cũ.
-- Mục đang do chính sách của máy quản lý (đã có giá trị không phải do app ghi) thì khóa, ghi "Đang do chính sách khác quản lý".
-- Mục HKLM chạy qua một tiến trình phụ `runas` với đúng một lệnh trong danh sách cố định, không nhận tên khóa hay giá trị từ dòng lệnh. Mục HKCU làm ở tiến trình thường, vì tiến trình nâng quyền có thể thuộc tài khoản khác.
-- Gỡ app: hỏi có hoàn tác hết không, mặc định **Có**.
-
-### Năm mục
-
-| # | Mục | Cách làm | Quyền | Lưu ý |
-|---|---|---|---|---|
-| 1 | Nguồn hiệu năng cao | `PowerGetActiveScheme` để lưu, `PowerSetActiveScheme` sang GUID `8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c` | Thường | Máy không có gói này thì ẩn mục, không tự tạo. Nhắc máy nóng, tốn pin |
-| 2 | Giảm hiệu ứng hình ảnh | `SystemParametersInfoW`: `SPI_SETCLIENTAREAANIMATION`, `SPI_SETANIMATION`; độ trong suốt qua `HKCU\...\Themes\Personalize\EnableTransparency` | Thường | Khóa độ trong suốt: // CHƯA XÁC MINH |
-| 3 | Tắt ghi hình game | `HKLM\SOFTWARE\Policies\Microsoft\Windows\GameDVR`, `AllowGameDVR` = 0 | Quản trị | Tắt **mọi** ghi hình bằng Game Bar. Bản LTSC có thể không có Game Bar: kiểm tra, không có thì ghi "Máy này không có" |
-| 4 | Tạm dừng Windows Update | Chính sách tạm dừng bản cập nhật chất lượng ở `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`, giá trị `PauseQualityUpdatesStartTime` | Quản trị | Windows tính 35 ngày từ ngày bắt đầu rồi tự chạy lại. Cho chọn 7 ngày (mặc định) hoặc 35 ngày; 7 ngày là ghi ngày bắt đầu lùi 28 ngày. Hiện ngày hết hạn, không tự gia hạn. Không đụng dịch vụ `wuauserv`. Tên, kiểu giá trị và việc Defender còn nhận mẫu virus: // CHƯA XÁC MINH, đối chiếu tài liệu và thử trước khi bật |
-| 5 | Tắt bảo vệ nhân (Memory integrity) | `HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity`, `Enabled` = 0 | Quản trị, khởi động lại | Đọc `Win32_DeviceGuard`, `SecurityServicesRunning` có số 2 mới là đang chạy; không chạy thì ghi "Đang tắt sẵn", không ghi gì. `Locked` = 1 hoặc có chính sách thì khóa mục. Không tự khởi động lại máy |
-
-Mục 4 và 5 nằm riêng dưới tiêu đề **"Giảm bảo mật"**, hộp thoại xác nhận nút mặc định là **Hủy**. Khi một trong hai đang bật, tab Vì sao chậm có dòng nhắc kèm nút hoàn tác, để không bị quên.
-
-Đo trước và sau từng mục trên máy đích ở giai đoạn 9. Mục nào không thấy khác biệt thì ghi thẳng trong app là "Chưa thấy nhanh hơn trên máy đã thử".
-
 ## B9. Các giai đoạn
 
 | GĐ | Bản | Việc | Tiêu chí xong (AI kiểm tra) | Bạn thử |
@@ -383,23 +335,23 @@ Mục 4 và 5 nằm riêng dưới tiêu đề **"Giảm bảo mật"**, hộp t
 | 8 | 0.9.0 | Tab Tăng tốc (mục B8b) | Mỗi mục: bật rồi hoàn tác, registry trở lại y như cũ kể cả khi trước đó không có giá trị; mọi chỗ CHƯA XÁC MINH đã xong hoặc mục đó bị ẩn | Bật và hoàn tác hiệu ứng hình ảnh; xem mục 5 có ghi "Đang tắt sẵn" không |
 | 9 | 1.0.0 | Dùng thay Task Manager vài ngày, chỉnh ngưỡng, sửa lỗi, đo lại toàn bộ | **Đạt hết cột "Bắt buộc" ở mục B3 trên máy đích.** Không có ngoại lệ. Đo xong mới bấm xóa `taskmgr.exe` | Dùng 3 ngày rồi mới bấm **Xóa Task Manager của Windows**, thử lại ba đường mở. Trong 3 ngày đó ghi lại lần nào chậm hơn, thiếu gì so với Task Manager, hoặc nói sai |
 
+Giai đoạn 6 và 8 là lịch sử: hai tab đó đã bỏ ở 1.5.0. Mục B8b cũ cũng vậy; B8b bây giờ nói về báo rò rỉ.
+
 Lối tắt ở giai đoạn 3: nút "Tạo lối tắt" ghi vào Start Menu của riêng người dùng nên không cần quyền quản trị. Không đặt phím tắt riêng, vì giai đoạn 7 đã có Ctrl+Shift+Esc.
 
 Giai đoạn 2 không thắng được Task Manager thì **dừng và báo chủ dự án**, không làm tiếp các tab sau: đây là lúc rẻ nhất để đổi cách làm.
 
 ## B10. Kiểm thử
 
-**`diagnose` (chạy mọi nơi, dữ liệu giả):** mỗi luật có ca đúng, ca ngay dưới ngưỡng, ca chỉ đúng 4 nhịp (không được hiện), cùng dữ liệu ở bốn tốc độ làm mới phải ra cùng kết luận, ca số liệu "không đọc được" (không được kết luận), ca nhiều luật cùng lúc (đúng thứ tự, đúng quy tắc ẩn và gộp), ca chỉ có luật 3 hoặc 9 (vẫn nói không thấy gì), ca vừa mở lại cửa sổ (phải là "Đang đo"), ca máy 2, 4, 16 luồng.
-
-**`model`:** bỏ PID 0, PID dùng lại, tiến trình biến mất giữa hai nhịp, đồng hồ đứng yên (không chia cho 0), máy ngủ rồi thức (bỏ nhịp đầu), tổng CPU không vượt 100%.
+**`model`:** bỏ PID 0, PID dùng lại, tiến trình biến mất giữa hai nhịp, đồng hồ đứng yên (không chia cho 0), máy ngủ rồi thức (bỏ nhịp đầu), tổng CPU không vượt 100%; app rò rỉ và các ca không được báo nhầm; bảng sức khỏe ổ tốt, xấu, hỏng.
 
 **Hiệu năng (mỗi giai đoạn):** chạy script ở mục B3; để mở 2 giờ, RAM và số handle không tăng dần; 300 tiến trình giả vẫn cuộn mượt; đổi tab 100 lần không sót bộ đếm hay luồng.
 
 **Trên Windows:** bài thử tự mở tiến trình con của mình rồi kiểm tra
 - con chạy vòng lặp: app thấy khoảng 100% ÷ số luồng;
-- con có cửa sổ ngủ 20 giây: bị báo là treo;
 - con chịu đóng nhẹ, con treo, và con mở hộp thoại hỏi lưu khi nhận `WM_CLOSE`: đúng ba nhánh ở mục B6, con thứ ba không được mời buộc đóng;
-- thay Task Manager và từng mục Tăng tốc: đủ ca nêu ở giai đoạn 7 và 8, mục B9;
+- thay Task Manager: đủ ca nêu ở giai đoạn 7, mục B9;
+- kết nối, app giữ file và app rò rỉ do bài thử tự tạo: thấy đúng, ngắt và đóng được, bấm Hủy thì không đổi gì;
 - gọi thẳng hàm đóng với PID 4, `csrss`, `svchost`, chính app: đều bị từ chối.
 
 **Máy ảo GitHub là Windows Server**, không thay được Windows 10 thật. Trước 1.0.0 phải chạy trên máy đích.
@@ -423,9 +375,9 @@ Viết bài thử trước. Dán kết quả thật cho từng tiêu chí xong, 
 
 Sau giai đoạn 3, 7 và 8, mở phiên mới để kiểm tra độc lập:
 ```
-Bạn chỉ kiểm tra, không sửa code. Đối chiếu với PLAN.md mục B6, và B8a, B8b nếu đã làm.
+Bạn chỉ kiểm tra, không sửa code. Đối chiếu với PLAN.md mục B6 và B8a.
 Tìm mọi cách khiến app đóng nhầm tiến trình hệ thống, đóng nhầm app, hoặc làm mất file chưa lưu mà không hỏi.
-Tìm mọi cách khiến Task Manager của Windows không mở lại được, hoặc không khôi phục được sau khi xóa, hoặc một mục Tăng tốc không hoàn tác được về như cũ.
+Tìm mọi cách khiến Task Manager của Windows không mở lại được, hoặc không khôi phục được sau khi xóa.
 Mỗi lỗi: file, dòng, cách làm lại, mức nghiêm trọng.
 ```
 
@@ -436,7 +388,7 @@ WinRust có 11 trang trong Task Manager. Quyết định cho từng trang:
 | Trang của WinRust | Ở app này | Vì sao |
 |---|---|---|
 | Processes | Làm | Tab chính |
-| What's slow | Làm | Phần Task Manager không có |
+| What's slow | Làm ở 0.7.0, bỏ ở 1.5.0 | Chủ dự án chọn |
 | Performance | Làm | Cần để thay hẳn Task Manager |
 | Details | Làm | Như trên |
 | Services | Làm, không đổi kiểu khởi động | Như trên |
@@ -444,14 +396,14 @@ WinRust có 11 trang trong Task Manager. Quyết định cho từng trang:
 | Users | Làm bản đơn giản | Như trên |
 | App history | Không làm | Phải chạy ngầm và ghi đĩa mỗi phút, trái yêu cầu số 1 |
 | Rules (tự hạ ưu tiên) | Không làm ở bản đầu | Phải chạy ngầm suốt |
-| Speed | Làm năm mục (mục B8b) | Chủ dự án chọn. Bỏ loại trừ Defender, sửa hosts, chặn menu Start |
+| Speed | Làm ở 0.9.0, bỏ ở 1.5.0 | Chủ dự án chọn |
 | Settings | Không có tab; nằm trong menu Tùy chọn và Xem, app tự nhớ cỡ cửa sổ, cột và tab | |
 
 Cũng bỏ: **cột "Suspicious"** (cộng điểm đáng ngờ cho file không có chữ ký số, trong khi các app tự làm của chủ dự án thường không có chữ ký), **treo tiến trình** (dùng hàm không có tài liệu), **"Efficiency mode"** (EcoQoS chỉ có từ Windows 11, trên Windows 10 gần như chỉ là hạ ưu tiên), **xóa bộ nhớ đệm** (Windows tự trả phần này khi app cần).
 
 ### Để sau 1.0.0, theo thứ tự đáng làm
 1. Báo CPU bị giảm xung khi đang tải nặng, hữu ích cho laptop nóng.
-2. Chỉ đích danh driver gây chậm. Khó nhất, cần ghi vết nhân Windows; chỉ làm khi luật 8 thật sự hay xuất hiện.
+2. Chỉ đích danh driver gây chậm. Khó nhất, cần ghi vết nhân Windows.
 
 ## B13. Dùng lại từ app có sẵn
 
@@ -481,7 +433,7 @@ Chép file cần dùng sang repo mới, không tạo thư viện chung. Nút "M�
 |---|---|
 | Đóng nhầm tiến trình làm màn hình xanh | `IsProcessCritical`, danh sách khóa, thử ở giai đoạn 3 |
 | Mất file chưa lưu | Luôn đóng nhẹ trước, hỏi trước khi buộc đóng, mặc định Hủy |
-| Kết luận sai làm người dùng đóng nhầm app | Chờ 10 giây, viết "đọc ghi nhiều nhất" chứ không "do", số lỗi thì không kết luận |
+| Báo rò rỉ sai làm người dùng đóng nhầm app | Phải tăng đều cả giờ, chỉ nói "có dấu hiệu", đóng vẫn qua đường đóng nhẹ |
 | Windows đổi cấu trúc dữ liệu | Bài thử đối chiếu và cách dự phòng ở mục B5 |
 | Không thắng được Task Manager về độ nhẹ | Đo Task Manager từ giai đoạn 0, đo lại mỗi giai đoạn, thua ở giai đoạn 2 thì dừng và đổi cách làm |
 | Nhiều tab làm app nặng dần | Tab không mở thì không đọc; tăng trên 10% phải giải thích |
@@ -492,7 +444,7 @@ Chép file cần dùng sang repo mới, không tạo thư viện chung. Nút "M�
 | Windows Update đưa file gốc trở lại | Lớp 1 vẫn giữ; app báo và có nút xóa lại |
 | Task Manager không mở được vì app hỏng hoặc bị xóa | Tự kiểm tra trước khi ghi registry, thứ tự gỡ, file `.bat` và lệnh cứu ở mục A8 |
 | Diệt virus báo động khi thay Task Manager | Thử với Defender ở giai đoạn 7. Bị chặn thì tôn trọng: báo người dùng, không tìm cách né |
-| Người dùng quên đã tắt lớp bảo mật | Dòng nhắc ở tab Vì sao chậm, Windows Update có ngày hết hạn, gỡ app thì hỏi hoàn tác |
+| Nâng lên 1.5.0 khi một mục Tăng tốc còn bật | Giá trị cũ trong `HoanTac` được giữ nguyên; CHANGELOG và README chỉ cách hoàn tác bằng bản 1.4.0 |
 | Lộ thông tin cá nhân qua repo public | Luật 12 ở mục B1 |
 | Bài thử Windows bị bỏ qua vì phải chạy tay | Chưa có file kết quả từ máy thật thì giai đoạn đó chưa xong |
 
@@ -510,7 +462,6 @@ Chép file cần dùng sang repo mới, không tạo thư viện chung. Nút "M�
 - Chưa chạy WinRust, chưa đo gì trên Windows. Bảng B3 là mục tiêu; chưa đo Task Manager trên máy đích nên chưa biết phải thắng con số nào.
 - Chưa biết bộ đếm PDH trên máy đích có hoạt động không.
 - Chưa thử thay, xóa, khôi phục `taskmgr.exe` và năm mục Tăng tốc trên Windows. Chưa biết repo public có chạy được GitHub Actions không.
-- Các ngưỡng ở mục B8 chưa thử với máy thật.
 
 **Nguồn chính:**
 - WinRust: https://github.com/HuhDept/WinRust
@@ -524,6 +475,8 @@ Chép file cần dùng sang repo mới, không tạo thư viện chung. Nút "M�
 - Phí GitHub Actions: https://docs.github.com/billing/managing-billing-for-github-actions/about-billing-for-github-actions
 - `PROCESS_MEMORY_COUNTERS_EX2` (cần Windows 10 22H2): https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2
 - Lấy đường dẫn không cần quyền quản trị (nguồn cộng đồng, không phải Microsoft): https://github.com/fafalone/ProcessPaths
-- Tạm dừng Windows Update bằng chính sách: https://learn.microsoft.com/en-us/windows/deployment/update/waas-configure-wufb
+- Đọc sức khỏe ổ NVMe: https://learn.microsoft.com/en-us/windows/win32/fileio/working-with-nvme-devices
+- Ổ tự báo sắp hỏng: https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddstor/ni-ntddstor-ioctl_storage_predict_failure
+- Ngắt kết nối TCP: https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-settcpentry
+- Restart Manager: https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist
 - ListView ảo không hỗ trợ chia nhóm: https://learn.microsoft.com/en-us/windows/win32/controls/lvm-enablegroupview
-- Memory integrity: https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity

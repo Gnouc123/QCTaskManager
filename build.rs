@@ -51,6 +51,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
         for dll in [
             "shell32", "pdh", "version", "dwmapi", "psapi", "oleaut32", "iphlpapi", "wtsapi32",
+            "rstrtmgr",
         ] {
             println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
         }

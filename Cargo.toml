@@ -1,6 +1,6 @@
 [package]
 name = "qctaskmanager"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2024"
 authors = ["QC"]
 description = "Trình quản lý tác vụ nhẹ cho Windows 10"
@@ -19,7 +19,7 @@ windows = { version = "0.101", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_Security",
     "Win32_Storage_FileSystem",
-    "Win32_Storage_Packaging_Appx",
+    "Win32_Storage_Nvme",
     "Win32_System_Com",
     "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Etw",
@@ -30,9 +30,9 @@ windows = { version = "0.101", features = [
     "Win32_System_Memory",
     "Win32_System_Ole",
     "Win32_System_Performance",
-    "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
+    "Win32_System_RestartManager",
     "Win32_System_RemoteDesktop",
     "Win32_System_SystemServices",
     "Win32_System_Services",

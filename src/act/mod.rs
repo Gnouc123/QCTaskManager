@@ -3,6 +3,7 @@
 
 pub mod bar;
 pub mod close;
+pub mod connection;
 pub mod explorer;
 mod guard;
 pub mod registry;

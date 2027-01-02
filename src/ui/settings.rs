@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(Settings::read_from(&path), Settings::new());
         let changed = Settings {
             view: View::Services,
-            start: Some(View::Boost),
+            start: Some(View::Files),
             extras: Extras {
                 is_compact: true,
                 network: true,

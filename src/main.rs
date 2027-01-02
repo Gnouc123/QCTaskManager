@@ -12,8 +12,6 @@ mod read;
 #[cfg(windows)]
 mod replace;
 #[cfg(windows)]
-mod tweak;
-#[cfg(windows)]
 mod ui;
 #[cfg(windows)]
 mod win;
@@ -67,12 +65,6 @@ fn main() -> ExitCode {
         return ExitCode::from(replace::run_command(
             name.as_deref().and_then(|name| name.to_str()),
         ));
-    }
-    if command.as_deref() == Some(tweak::COMMAND.as_ref()) {
-        let names: Vec<String> = args
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        return ExitCode::from(tweak::run_command(&names));
     }
     if command.as_deref() == Some(replace::UNINSTALL.as_ref()) {
         ui::uninstall();
