@@ -83,23 +83,6 @@ function Start-Helper($Code) {
     Start-Process powershell -ArgumentList "-NoProfile", "-EncodedCommand", ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Code))) -PassThru -WindowStyle Hidden
 }
 
-# TAM-ANH
-Add-Type -AssemblyName System.Drawing
-Add-Type @"
-using System; using System.Runtime.InteropServices;
-public static class Anh { public struct Rect { public int L, T, R, B; }
-[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
-[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint f); }
-"@
-function Picture($Name) {
-    Start-Sleep 1
-    $r = New-Object Anh+Rect; $null = [Anh]::GetWindowRect($window, [ref]$r)
-    $image = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
-    $canvas = [Drawing.Graphics]::FromImage($image)
-    $dc = $canvas.GetHdc(); $null = [Anh]::PrintWindow($window, $dc, 2); $canvas.ReleaseHdc($dc)
-    $stream = New-Object IO.MemoryStream; $image.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
-    Write-Host "ANH $Name $([Convert]::ToBase64String($stream.ToArray()))"
-}
 if (Test-Path $settings) { Remove-Item $settings -Recurse }
 $folder = Join-Path $env:RUNNER_TEMP "thu-giu-file"
 New-Item $folder -ItemType Directory -Force | Out-Null
@@ -118,7 +101,6 @@ try {
     Show-Tab 6
     $null = Wait-For 10 { (Count 112) -ge 5 }
     Assert "Có danh sách kết nối" ((Count 112) -ge 5 -and (Status) -match "^\d+ kết nối, \d+ cổng đang mở$") "$(Count 112) dòng, '$(Status)'"
-    Picture "ketnoi" # TAM-ANH
     Assert "Chưa chọn thì nút khóa" ((Button) -eq "'Ngắt kết nối' tắt") (Button)
     Find-Text "127.0.0.1:$($client.Client.LocalEndPoint.Port)"
     $null = Wait-For 5 { (Count 112) -eq 2 }
@@ -144,7 +126,6 @@ try {
     Write-Host "--- File bị giữ"
     Show-Tab 7
     Start-Sleep 1
-    Picture "file-trong" # TAM-ANH
     Assert "Chưa chọn file" ((Status) -eq "Chưa chọn file nào" -and (Button) -eq "'Chọn file...' bật") "'$(Status)', $(Button)"
     $holder = Start-Helper "`$f = [IO.File]::Open('$file', 'Open', 'ReadWrite', 'None'); [Threading.Thread]::Sleep(120000)"
     $null = Wait-For 20 { try { [IO.File]::Open($file, "Open", "Read", "ReadWrite").Close(); $false } catch { $true } }
@@ -168,7 +149,6 @@ try {
     $null = Wait-For 10 { (Status) -like "* app đang giữ bị giữ.txt" }
     Find-Text "$($holder.Id)"
     Select-First 113
-    Picture "file" # TAM-ANH
     Assert "Chọn app thì nút thành Đóng app" ((Button) -eq "'Đóng app' bật") (Button)
     Command 105
     $isAsked = Answer $true
@@ -183,7 +163,6 @@ try {
         $null = [Moi]::SendMessage($pane, 0x100, [IntPtr]0x28, $none) # Phím xuống
         Start-Sleep -Milliseconds 1500
         [Moi]::Text($pane)
-        Picture "o-$step" # TAM-ANH
     }
     $disk = $texts | Where-Object { $_ -like "*Sức khỏe ổ*" } | Select-Object -First 1
     # Ổ của máy ảo thường không trả lời; điều cần thấy là có dòng này và không bịa ra số 0.
@@ -206,11 +185,9 @@ try {
     Start-Sleep 1
     Show-Tab 5
     Start-Sleep 1
-    Picture "rori" # TAM-ANH
     Assert "Tab khác cũng thấy câu báo" ((Status) -like "*có dấu hiệu rò rỉ*") "'$(Status)'"
     Command 103
     Assert "Bấm câu báo thì tới app đó" (Wait-For 10 { (Current-Tab) -eq 0 -and (Selected 101) -ge 0 }) "tab $(Current-Tab), dòng $(Selected 101)"
-    Picture "rori-app" # TAM-ANH
     $leaker.Kill()
     Assert "App đóng thì thôi báo" (Wait-For 10 { (Status) -notlike "*powershell.exe có dấu hiệu rò rỉ*" }) "'$(Status)'"
     Close-Own

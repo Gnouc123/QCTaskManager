@@ -145,7 +145,7 @@ tests/
 | Sức khỏe ổ NVMe | `IOCTL_STORAGE_QUERY_PROPERTY`, `StorageDeviceProtocolSpecificProperty`, trang nhật ký `NVME_LOG_PAGE_HEALTH_INFO` | Mở ổ với quyền truy cập 0. Chỉ đọc ổ đang mở trong tab Hiệu năng, 60 giây một lần |
 | Sức khỏe ổ SATA | `IOCTL_STORAGE_PREDICT_FAILURE`: ổ tự báo sắp hỏng, kèm 512 byte "của hãng" | 512 byte đó đọc theo bảng SMART, chỉ khi đúng tổng kiểm tra. Tuổi thọ chỉ hiện với hãng mà `drivedb.h` của smartmontools ghi rõ số thuộc tính |
 | Kết nối mạng | `GetExtendedTcpTable`, `GetExtendedUdpTable`, IPv4 và IPv6 | Chỉ khi mở tab Kết nối mạng, 2 giây một lần |
-| App giữ file | Restart Manager: `RmRegisterResources`, `RmGetList` | Chỉ khi người dùng đưa file vào. Không bao giờ gọi `RmShutdown`. Không thấy driver. Thư mục thì hỏi tối đa 5000 file bên trong, trong khoảng 10 giây |
+| App giữ file | Restart Manager: `RmRegisterResources`, `RmGetList` | Chỉ khi người dùng đưa file vào. Không bao giờ gọi `RmShutdown`. Không thấy driver. Thư mục thì hỏi tối đa 5000 file, trong khoảng 10 giây; trên máy ảo xem được khoảng 750 file trong 6 giây |
 | Cửa sổ treo | `EnumWindows` + `IsHungAppWindow` | Windows coi là treo sau 5 giây không phản hồi |
 | Dịch vụ trong `svchost` | `EnumServicesStatusExW`, đọc 10 giây một lần | Chỉ xem |
 | Đường dẫn file | `QueryFullProcessImageNameW`, nhớ theo PID + giờ tạo | Không đọc lại mỗi nhịp. Tiến trình hệ thống bị từ chối khi không có quyền quản trị, xem "Về đường dẫn" bên dưới |

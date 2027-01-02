@@ -273,3 +273,18 @@ So với 1.2.1, bằng `scripts/so-voi-ban-truoc.ps1`, sau khi sửa chỗ khự
 - **Thua 1.2.1:** danh sách có dữ liệu chậm hơn khoảng 4 ms, RAM riêng hơn khoảng 0,2 MB. Các lượt đo trước khi sửa xong, CPU dao động từ +0,5% đến +12%.
 - **So với Task Manager trên cùng máy ảo** (15 lượt mở lại): hiện cửa sổ 19 ms so với 46 ms, danh sách có dữ liệu 97 ms so với 327 ms. Tab Tiến trình (1 lượt): RAM riêng 8,21 MB so với 18,26 MB, CPU 0,082% so với 0,142%.
 - **Đã sửa:** bản nháp khựng 300 đến 500 ms một lần khi cuộn. Nguyên nhân là lần đầu gọi `LVM_HITTEST` để tìm dòng dưới chuột; giờ app tự tính từ vị trí dòng trên cùng. Lần chậm nhất khi cuộn 539 dòng còn 23 ms.
+
+## Bản 1.5.0 so với 1.4.0, máy ảo GitHub, 02/01/2027
+
+Hai bản chạy xen kẽ ở tab Tiến trình, lấy số giữa. Máy ảo chỉ để phát hiện bản nặng hơn, chưa đo trên máy đích.
+
+| Chỉ số | 1.4.0 | 1.5.0 | Chênh |
+|---|---|---|---|
+| Hiện cửa sổ (ms) | 18,79 | 18,81 | +0,1% |
+| Danh sách có dữ liệu (ms) | 72,50 | 72,91 | +0,6% |
+| RAM riêng (MB) | 8,46 | 8,26 | -2,4% |
+| CPU (triệu chu kỳ mỗi giây) | 9,87 | 7,60 | -23,0% |
+
+- **Hai tab mới, đo nhanh một lượt:** Kết nối 0,029% CPU và 9,07 MB RAM riêng; File bị giữ 0% CPU và 9,16 MB, khi không tìm gì.
+- **Khi thu nhỏ:** lượt đo ngắn ra 0% CPU. Lượt này ngắn hơn một phút nên có thể chưa gồm lần đọc mỗi phút để tìm app rò rỉ.
+- **Chưa đo:** số sức khỏe trên ổ thật, vì ổ của máy ảo không trả lời.
