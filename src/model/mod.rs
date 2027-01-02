@@ -1,15 +1,15 @@
 //! Tính toán trên số liệu đã đọc. Không gọi Windows nên thử được ở mọi hệ điều hành.
 
+pub mod connection;
 pub mod details;
-pub mod diagnose;
-pub mod explain;
 pub mod group;
+pub mod health;
+pub mod leak;
 pub mod list;
 pub mod performance;
 pub mod rules;
 pub mod text;
 pub mod tree;
-pub mod tweak;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -48,6 +48,8 @@ pub struct Process {
     pub parent: u32,
     pub session: u32,
     pub threads: u32,
+    /// Số file và tài nguyên khác đang mở.
+    pub handles: u32,
     pub name: Arc<str>,
     /// Kernel + user từ lúc tiến trình được tạo, đơn vị 100 nano giây.
     pub cpu_time: u64,
@@ -173,6 +175,7 @@ pub(crate) mod tests {
             parent: 0,
             session: 1,
             threads: 1,
+            handles: 1,
             name: name.into(),
             cpu_time,
             private: 0,

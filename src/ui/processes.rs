@@ -18,11 +18,12 @@ use super::list as rows;
 use super::parts::{self, Arrow};
 use super::style::{Theme, scale, set_dpi, theme};
 use super::{
-    Controls, actions, boost, nav, performance, process_details, send, services, slow, startup,
-    table, users,
+    Controls, actions, connections, files, nav, performance, process_details, send, services,
+    startup, table, users,
 };
 use crate::act::Target;
 use crate::model::Key;
+use crate::model::leak::Leak;
 use crate::model::list::{self, Column, Id, Item, Kind, Numbers, Row, SECTIONS, Title};
 use crate::model::performance::Memory;
 use crate::model::text;
@@ -44,13 +45,6 @@ fn column_width(column: Column) -> i32 {
 const MIN_NAME_WIDTH: i32 = 160;
 /// Tên cột ở trên, số của cả máy ở dưới.
 const HEAD_HEIGHT: i32 = 45;
-
-/// Dòng cần chọn ngay khi có danh sách mới.
-enum Wanted {
-    /// Theo khoá của nhóm.
-    App(Arc<str>),
-    Process(Key),
-}
 
 /// Một ô đầu cột, tách sẵn để vẽ hai hàng.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -84,13 +78,14 @@ struct State {
     /// Đã bỏ qua lần vẽ vì cửa sổ bị che.
     is_stale: bool,
     heads: [Head; COLUMNS],
-    /// Chữ đang hiện ở dòng trạng thái, và có phải một kết luận chẩn đoán không.
+    /// Chữ đang hiện ở dòng trạng thái, và có phải câu báo rò rỉ không.
     status: (String, bool),
     /// Số tiến trình và RAM của máy.
     summary: String,
-    /// Kết luận nặng nhất của phần chẩn đoán, hiện thay `summary` ở các tab khác.
-    finding: Option<String>,
-    wanted: Option<Wanted>,
+    /// App có dấu hiệu rò rỉ, báo thay `summary`.
+    leaks: Vec<Leak>,
+    /// Tiến trình cần chọn ngay khi có danh sách mới.
+    wanted: Option<Key>,
     /// Lần đọc vừa rồi chưa thấy `wanted`. Lần đó có thể đã bắt đầu từ trước, nên đọc thêm một lần.
     is_wanted_missing: bool,
     /// Câu về việc đóng app, hiện thay dòng trạng thái tới khi người dùng chọn dòng khác.
@@ -116,10 +111,15 @@ impl Drop for State {
 }
 
 impl State {
-    /// Tab Vì sao chậm đã ghi đủ, và chế độ Ít chi tiết hơn thì không chẩn đoán.
-    fn line_of_finding(&self) -> Option<&String> {
-        let is_shown = super::view() != View::Slow && !super::settings().extras.is_compact;
-        self.finding.as_ref().filter(|_| is_shown)
+    /// App rò rỉ đang được báo. Chế độ Ít chi tiết hơn không báo; đang chọn dòng thì nhường chỗ cho câu
+    /// về dòng đó.
+    fn told_leak(&self) -> Option<&Leak> {
+        let is_shown = self.note.is_none() && !super::settings().extras.is_compact;
+        self.leaks.first().filter(|_| is_shown)
+    }
+
+    fn is_leaking(&self, key: Key) -> bool {
+        self.leaks.iter().any(|leak| leak.key == key)
     }
 }
 
@@ -175,7 +175,7 @@ pub fn start(
         heads: Default::default(),
         status: Default::default(),
         summary: String::new(),
-        finding: None,
+        leaks: Vec::new(),
         wanted: None,
         is_wanted_missing: false,
         note: None,
@@ -252,11 +252,11 @@ fn set_columns(extras: Extras) {
 pub fn stop() {
     process_details::stop();
     performance::stop();
-    slow::stop();
-    boost::stop();
     drop(startup::TABLE.take());
     drop(users::TABLE.take());
     drop(services::TABLE.take());
+    drop(connections::TABLE.take());
+    drop(files::TABLE.take());
     drop(STATE.take());
 }
 
@@ -386,6 +386,8 @@ pub fn on_activate() {
     table::on_activate(&startup::TABLE);
     table::on_activate(&users::TABLE);
     table::on_activate(&services::TABLE);
+    table::on_activate(&connections::TABLE);
+    table::on_activate(&files::TABLE);
 }
 
 pub fn search(edit: HWND) {
@@ -456,19 +458,20 @@ fn toggle(row: usize, wanted: Option<bool>) {
 // ---------- Số liệu mới ----------
 
 pub fn on_tick() {
-    if let Some(report) = with_state(|state| state.worker.take_report()).flatten() {
-        slow::on_report(&report);
-        with_state(|state| state.finding = report.summary());
+    if let Some(leaks) = with_state(|state| state.worker.take_leaks()).flatten() {
+        with_state(|state| state.leaks = leaks);
         show_status();
+        repaint();
     }
     match with_state(|state| state.worker.take()).flatten() {
         None => {}
         Some(Err(error)) => set_status(format!("Không đọc được danh sách: {error}")),
         // Kết quả của tab vừa rời đi có thể tới muộn; bảng của nó vẫn nhận được, không sao.
-        Some(Ok(Data::Nothing)) => set_status("Chẩn đoán mỗi 2 giây.".to_owned()),
         Some(Ok(Data::Startup(entries))) => startup::on_tick(entries),
         Some(Ok(Data::Users(list))) => users::on_tick(list),
         Some(Ok(Data::Services(list))) => services::on_tick(list),
+        Some(Ok(Data::Connections(list, unread))) => connections::on_tick(list, &unread),
+        Some(Ok(Data::Files)) => files::on_tick(),
         Some(Ok(Data::Performance(sample))) => {
             if let Some(memory) = &sample.memory {
                 set_status(status(memory.processes as usize, sample.memory.as_ref()));
@@ -621,11 +624,6 @@ fn title(item: &Item, names: &HashMap<Arc<str>, Option<Title>>) -> Title {
     known.unwrap_or_else(|| Title::new(&item.name))
 }
 
-/// Mở tab Tiến trình và chọn một app, theo khoá của nhóm.
-pub fn reveal(app: Arc<str>) {
-    show_wanted(Wanted::App(app));
-}
-
 /// Mở tab Tiến trình và chọn app có tiến trình này. App khác gọi được hàm này qua `WM_SHOW`, nên chỉ
 /// chọn dòng, không làm gì với tiến trình.
 pub fn reveal_process(key: Key) {
@@ -635,13 +633,9 @@ pub fn reveal_process(key: Key) {
     {
         super::toggle_mode(controls);
     }
-    show_wanted(Wanted::Process(key));
-}
-
-fn show_wanted(wanted: Wanted) {
     // Danh sách cũ có thể thiếu app này, nên chọn sau lần đọc mới.
     with_state(|state| {
-        state.wanted = Some(wanted);
+        state.wanted = Some(key);
         state.is_wanted_missing = false;
     });
     super::open_tab(View::Processes);
@@ -654,14 +648,9 @@ fn show_wanted(wanted: Wanted) {
 
 fn select_wanted() {
     let Some((list, place, is_last)) = with_state(|state| {
-        let id = match state.wanted.as_ref()? {
-            Wanted::App(app) => Some(app.clone()),
-            Wanted::Process(key) => {
-                let items = state.tick.as_ref().map(|tick| &tick.items[..]);
-                list::group_of(items.unwrap_or_default(), *key)
-            }
-        }
-        .map(Id::Group);
+        let key = state.wanted?;
+        let items = state.tick.as_ref().map(|tick| &tick.items[..]);
+        let id = list::group_of(items.unwrap_or_default(), key).map(Id::Group);
         let place = id
             .as_ref()
             .and_then(|id| state.rows.iter().position(|row| row.id == *id));
@@ -947,7 +936,17 @@ impl State {
                 0
             }),
         };
-        texts[0] = name;
+        let members = &tick.items[item].members;
+        let is_leaking = match row.kind {
+            Kind::Member { member, .. } => {
+                members.get(member).is_some_and(|m| self.is_leaking(m.key))
+            }
+            _ => members.iter().any(|member| self.is_leaking(member.key)),
+        };
+        texts[0] = match is_leaking {
+            true => format!("{name} - rò rỉ?"),
+            false => name,
+        };
         Some(Cells {
             texts,
             levels: Some(levels),
@@ -1053,9 +1052,9 @@ pub fn set_status(text: String) {
     show_status();
 }
 
-/// Dòng trạng thái đang là một kết luận chẩn đoán.
-pub fn has_summary() -> bool {
-    with_state(|state| state.note.is_none() && state.line_of_finding().is_some()) == Some(true)
+/// App rò rỉ mà dòng trạng thái đang báo.
+pub fn leaking() -> Option<Key> {
+    with_state(|state| state.told_leak().map(|leak| leak.key)).flatten()
 }
 
 /// `None` thì hiện lại dòng trạng thái thường.
@@ -1065,21 +1064,25 @@ pub fn set_note(note: Option<String>) {
 }
 
 fn show_status() {
-    let Some((text, is_finding)) = with_state(|state| {
-        match (&state.note, state.line_of_finding()) {
-            (Some(note), _) => (note.clone(), false),
-            // Ký hiệu cảnh báo được vẽ bên cạnh, thay cho "(!)".
-            (None, Some(finding)) => (finding.trim_start_matches("(!) ").to_owned(), true),
-            (None, None) => (state.summary.clone(), false),
+    let Some((text, is_warning)) = with_state(|state| match (&state.note, state.told_leak()) {
+        (Some(note), _) => (note.clone(), false),
+        // Ký hiệu cảnh báo được vẽ bên cạnh.
+        (None, Some(leak)) => {
+            let others = match state.leaks.len() {
+                1 => String::new(),
+                count => format!(" (và {} app khác)", count - 1),
+            };
+            (leak.text() + &others, true)
         }
+        (None, None) => (state.summary.clone(), false),
     }) else {
         return;
     };
     let changed = with_state(|state| {
-        let new = (text, is_finding);
+        let new = (text, is_warning);
         (state.status != new).then(|| {
             let old = std::mem::replace(&mut state.status, new);
-            (state.controls, state.status.0.clone(), old.1 != is_finding)
+            (state.controls, state.status.0.clone(), old.1 != is_warning)
         })
     });
     if let Some(Some((controls, text, is_moved))) = changed {

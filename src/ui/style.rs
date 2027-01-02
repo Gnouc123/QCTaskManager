@@ -7,8 +7,7 @@ use windows::Win32::Foundation::{COLORREF, LRESULT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{PCWSTR, w};
 
-use crate::model::tweak::Value;
-use crate::win::registry::{Hive, lookup};
+use crate::win::registry::{Hive, Value, lookup};
 
 /// Bảng màu, viết `0xRRGGBB`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

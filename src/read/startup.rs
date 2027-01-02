@@ -156,9 +156,14 @@ mod tests {
         let com = Com::start();
         let growth = |read: &dyn Fn()| {
             read();
-            let before = handles();
-            (0..60).for_each(|_| read());
-            handles() - before
+            // Bài thử khác chạy cùng lúc cũng mở handle. Sót thật thì lần đo nào cũng tăng, nên lấy lần
+            // tăng ít nhất.
+            let once = |_| {
+                let before = handles();
+                (0..60).for_each(|_| read());
+                handles() - before
+            };
+            (0..3).map(once).min().unwrap()
         };
         let found = [
             growth(&|| drop(find(&com))),
@@ -167,7 +172,7 @@ mod tests {
             growth(&|| drop(Com::start())),
         ];
         println!("Handle tăng thêm: {found:?}");
-        // Bài thử khác chạy cùng lúc cũng mở handle, nên chỉ bắt lỗi sót ở mỗi lần đọc.
+        // 60 lần đọc mà mỗi lần sót một handle thì tăng ít nhất 60.
         assert!(found[..3].iter().all(|growth| *growth < 40), "{found:?}");
     }
 }

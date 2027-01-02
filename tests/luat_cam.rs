@@ -5,7 +5,14 @@ use std::path::Path;
 
 const RULES: &[(&[&str], &[&str])] = &[
     (
-        &["TerminateProcess", "WM_CLOSE", "WM_SYSCOMMAND", "taskkill"],
+        &[
+            "TerminateProcess",
+            "WM_CLOSE",
+            "WM_SYSCOMMAND",
+            "taskkill",
+            "RmShutdown",
+            "SetTcpEntry",
+        ],
         &["src/act/"],
     ),
     (
@@ -26,7 +33,7 @@ const RULES: &[(&[&str], &[&str])] = &[
             "SystemParametersInfoW",
             "PowerSetActiveScheme",
         ],
-        &["src/act/", "src/replace/", "src/tweak/"],
+        &["src/act/", "src/replace/"],
     ),
     (
         &["remove_file", "remove_dir", "MoveFile", "DeleteFile"],

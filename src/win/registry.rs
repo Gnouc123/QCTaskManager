@@ -10,7 +10,12 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
-use crate::model::tweak::Value;
+/// Một giá trị dạng số hoặc chữ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Number(u32),
+    Text(String),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hive {

@@ -20,18 +20,46 @@ use windows::Win32::System::SystemInformation::{
 use windows::core::{PCWSTR, w};
 
 use super::counters::{Counter, Query, disk_name};
-use super::system;
+use super::{health, system};
+use crate::model::health::Health;
 use crate::model::performance::{Cpu, Disk, Facts, Gpu, Network, Sample, engines};
 
 /// Hai lần đọc gần nhau hơn thế này cho số rất nhiễu nên dùng lại số cũ.
 const SHORTEST: Duration = Duration::from_millis(200);
+/// Sức khỏe ổ đĩa đổi rất chậm.
+const HEALTH_EVERY: Duration = Duration::from_secs(60);
 
-/// Mục đang mở. RAM và card đồ họa có phần chỉ đọc khi được mở.
+/// Mục đang mở. RAM, ổ đĩa và card đồ họa có phần chỉ đọc khi được mở.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Other,
     Memory,
     Gpu,
+    /// Số N trong `PhysicalDriveN`.
+    Disk(u32),
+}
+
+impl Focus {
+    const FIRST_DISK: u32 = 3;
+
+    /// Một số, để gửi sang luồng đọc.
+    pub fn pack(self) -> u32 {
+        match self {
+            Focus::Other => 0,
+            Focus::Memory => 1,
+            Focus::Gpu => 2,
+            Focus::Disk(number) => number.saturating_add(Self::FIRST_DISK),
+        }
+    }
+
+    pub fn unpack(value: u32) -> Self {
+        match value {
+            0 => Focus::Other,
+            1 => Focus::Memory,
+            2 => Focus::Gpu,
+            disk => Focus::Disk(disk - Self::FIRST_DISK),
+        }
+    }
 }
 
 struct Counters {
@@ -67,6 +95,8 @@ pub struct Reader {
     has_opened: bool,
     memory: Option<MemoryCounters>,
     gpu: Option<GpuCounters>,
+    /// Sức khỏe của ổ đang mở và lúc đọc.
+    health: Option<(u32, Instant, Health)>,
     focus: Focus,
     /// Số byte nhận và gửi ở lần đọc trước, theo card mạng.
     network: HashMap<u64, (u64, u64)>,
@@ -85,6 +115,7 @@ impl Reader {
             has_opened: false,
             memory: None,
             gpu: None,
+            health: None,
             focus: Focus::Other,
             network: HashMap::new(),
             network_at: None,
@@ -138,7 +169,23 @@ impl Reader {
             (None, Focus::Gpu) => Some(Gpu::default()),
             (None, _) => None,
         };
+        sample.health = self.health();
         sample
+    }
+
+    /// Sức khỏe của ổ đang mở. Chỉ hỏi ổ đó, để không đánh thức ổ khác đang ngủ.
+    fn health(&mut self) -> Option<(u32, Health)> {
+        let Focus::Disk(number) = self.focus else {
+            return None;
+        };
+        let is_fresh = |(known, at, _): &&(u32, Instant, Health)| {
+            *known == number && at.elapsed() < HEALTH_EVERY
+        };
+        if self.health.as_ref().filter(is_fresh).is_none() {
+            self.health = Some((number, Instant::now(), health::read(number)));
+        }
+        let (_, _, health) = self.health.as_ref()?;
+        Some((number, health.clone()))
     }
 
     fn read_all(&mut self) -> Sample {
@@ -481,6 +528,23 @@ mod tests {
         assert!(memory.modified <= memory.cached);
         // Đọc lại ngay thì dùng số cũ, không chia cho quãng quá ngắn.
         assert_eq!(reader.read().at, sample.at);
+    }
+
+    #[test]
+    fn suc_khoe_chi_doc_khi_mo_o_dia() {
+        for focus in [
+            Focus::Other,
+            Focus::Memory,
+            Focus::Gpu,
+            Focus::Disk(0),
+            Focus::Disk(7),
+        ] {
+            assert_eq!(Focus::unpack(focus.pack()), focus);
+        }
+        let mut reader = Reader::new(Instant::now(), Arc::default());
+        assert!(reader.read().health.is_none());
+        reader.focus(Focus::Disk(0));
+        assert_eq!(reader.read().health.map(|(number, _)| number), Some(0));
     }
 
     #[test]

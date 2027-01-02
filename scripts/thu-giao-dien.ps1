@@ -62,7 +62,7 @@ try {
     $header = [Ui]::SendMessage($list, 0x101F, $none, $none) # LVM_GETHEADER
     $width = [int][Ui]::SendMessage($list, 0x101D, $none, $none) # LVM_GETCOLUMNWIDTH
     $point = [IntPtr]((8 -shl 16) -bor ($width + 30))
-    # Kéo dài khoảng 8 giây, để gặp cả các nhịp chẩn đoán.
+    # Kéo dài khoảng 8 giây, để gặp nhiều nhịp đọc.
     $sort = Measure-Slowest 160 { $null = [Ui]::SendMessage($header, 0x201, [IntPtr]1, $point); $null = [Ui]::SendMessage($header, 0x202, $none, $point) } 50 # Bấm cột CPU
     Assert "Sắp xếp, lần chậm nhất dưới 50 ms" ($sort -lt 50) "$sort ms"
 

@@ -5,7 +5,7 @@
 ## Luật chính (đủ ở mục B1)
 - Nhẹ và nhanh hơn Task Manager đứng trên mọi tính năng. Không báo "nhẹ hơn" khi chưa đo trên máy đích.
 - Mỗi lần chỉ làm một giai đoạn; đạt hết tiêu chí mới sang giai đoạn sau.
-- App chỉ đọc, trừ các hành động ở mục B6, B8a, B8b. Đóng tiến trình chỉ nằm trong `src/act/`. Không kết nối mạng, không chạy ngầm.
+- App chỉ đọc, trừ các hành động ở mục B6, B8a. Đóng tiến trình chỉ nằm trong `src/act/`. Không kết nối mạng, không chạy ngầm.
 - Không thử đóng app, đổi cài đặt hay thay `taskmgr.exe` trên máy chủ dự án; chỉ làm trên máy ảo.
 - Không đoán API: tra tài liệu Microsoft, hoặc ghi `// CHƯA XÁC MINH` và không bật.
 - Đọc lỗi thì hiện "Không đọc được", không hiện 0.

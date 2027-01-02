@@ -18,16 +18,18 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::processes::{self, Selection};
-use super::{Controls, WM_ACTION, boost, dialogs, process_details, services, startup, users};
+use super::{
+    Controls, WM_ACTION, connections, dialogs, files, process_details, services, startup, users,
+};
 use crate::act::close::{self, Outcome};
 use crate::act::tune::{self, Failure, PRIORITIES};
 use crate::act::{Refusal, Target, bar, check, explorer, run};
 use crate::model::rules;
+use crate::read::holder;
 use crate::read::qcsearch::{self, Program};
 use crate::read::worker::View;
 use crate::read::{qcfile, window};
 use crate::replace::{self, Action};
-use crate::tweak;
 use crate::win::{self, elevation, file_info};
 
 const ID_CLOSE: usize = 1;
@@ -158,8 +160,8 @@ pub enum Done {
     Note(Option<String>),
     /// Bật, tắt, cập nhật hoặc gỡ phần thay Task Manager.
     Replace(Action, Result<(), replace::Failure>),
-    /// Bật hoặc hoàn tác một việc ở tab Tăng tốc.
-    Tweak(boost::Work, Result<(), tweak::Failure>),
+    /// Các app đang giữ file, kèm số thứ tự của lần tìm.
+    Holders(u32, Result<holder::Found, String>),
     /// Mở lại app với quyền quản trị.
     Elevate(Result<(), run::Failure>),
 }
@@ -172,7 +174,8 @@ thread_local! {
     static VERDICT: RefCell<Option<Result<(), Refusal>>> = const { RefCell::new(None) };
 }
 
-fn spawn(window: HWND, work: impl FnOnce() -> Done + Send + 'static) {
+/// Chạy một việc ở luồng riêng mà không khóa nút.
+pub fn spawn(window: HWND, work: impl FnOnce() -> Done + Send + 'static) {
     let window = window.0 as isize;
     thread::spawn(move || {
         let done = work();
@@ -216,7 +219,9 @@ fn tab_button() -> Option<Button> {
         View::Startup => Some(startup::button()),
         View::Users => Some(users::button()),
         View::Services => Some(services::button()),
-        View::Processes | View::Performance | View::Details | View::Slow | View::Boost => None,
+        View::Connections => Some(connections::button()),
+        View::Files => files::button(),
+        View::Processes | View::Performance | View::Details => None,
     }
 }
 
@@ -298,7 +303,9 @@ pub fn press_button(controls: Controls) {
         View::Startup if startup::button().is_enabled => startup::press(controls),
         View::Users if users::button().is_enabled => users::press(controls),
         View::Services if services::button().is_enabled => services::press(controls),
-        View::Processes | View::Details => close_selected(controls),
+        View::Connections if connections::button().is_enabled => connections::press(controls),
+        View::Files if files::button().is_some() => files::choose(controls, false),
+        View::Processes | View::Details | View::Files => close_selected(controls),
         _ => {}
     }
 }
@@ -646,10 +653,7 @@ pub fn on_done(controls: Controls) {
                 set_busy(controls, false);
                 super::replace::finish(controls, action, result);
             }
-            Done::Tweak(work, result) => {
-                set_busy(controls, false);
-                boost::finish(controls, work, result);
-            }
+            Done::Holders(round, result) => files::on_found(round, result),
             Done::Run(Ok(())) | Done::Run(Err(run::Failure::Cancelled)) => {}
             Done::Run(Err(run::Failure::Other(error))) => {
                 dialogs::error(
@@ -730,7 +734,9 @@ pub fn context_menu(controls: Controls, place: Option<POINT>) {
         View::Startup => return startup::context_menu(controls, place),
         View::Users => return users::context_menu(controls, place),
         View::Services => return services::context_menu(controls, place),
-        View::Processes | View::Performance | View::Details | View::Slow | View::Boost => {}
+        View::Connections => return connections::context_menu(controls, place),
+        View::Files if files::button().is_some() => return files::context_menu(controls, place),
+        View::Processes | View::Performance | View::Details | View::Files => {}
     }
     let Some(selection) = super::selection() else {
         return;

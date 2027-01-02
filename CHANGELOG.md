@@ -1,5 +1,13 @@
 # Thay đổi
 
+## 1.5.0
+- Bỏ hẳn tab Vì sao chậm và tab Tăng tốc. **Đang bật mục nào ở tab Tăng tốc thì bấm Hoàn tác tất cả trong bản 1.4.0 trước khi nâng cấp.** Lỡ nâng cấp rồi thì mở file của bản 1.4.0 và bấm nút đó, vì app vẫn giữ cài đặt cũ của bạn.
+- Tab Kết nối: app nào đang nối tới địa chỉ nào, app nào đang mở cổng. Ngắt được từng kết nối, có hỏi trước. Windows chỉ cho ngắt kết nối TCP loại IPv4 và cần quyền quản trị.
+- Tab File bị giữ: kéo file hoặc thư mục vào cửa sổ là thấy app nào đang giữ, rồi đóng app đó được ngay. Khi app đang có quyền quản trị thì Windows không cho kéo vào; hãy bấm Chọn file.
+- Tab Hiệu năng, mục ổ đĩa: thêm sức khỏe ổ, tuổi thọ còn lại, nhiệt độ, số giờ đã chạy, tổng đã ghi, số lỗi. Ổ không cho biết số nào thì không hiện số đó.
+- Báo app có dấu hiệu rò rỉ: bộ nhớ, số handle hoặc số luồng tăng mãi suốt một giờ. Câu báo nằm ở dòng cuối cửa sổ, bấm vào là tới app đó. Chỉ theo dõi khi QCTaskManager đang mở; lúc thu nhỏ app đọc mỗi phút một lần.
+- Dòng cuối cửa sổ không còn báo app bị treo, thiếu RAM hay ổ đĩa bận.
+
 ## 1.4.0
 - Chuẩn bị cho lúc QCsearch làm giao diện thay Explorer. Khi Explorer vẫn làm giao diện thì các mục dưới đây không đổi gì, trừ câu hỏi lại khi đóng thanh QCsearch.
 - Mục "Khởi động lại Explorer" thành "Khởi động lại thanh QCsearch". Làm xong thì mục này khóa 30 giây, vì thanh tắt 3 lần trong một phút là QCsearch trả lại Explorer.

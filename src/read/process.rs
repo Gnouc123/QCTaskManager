@@ -75,6 +75,7 @@ const _: () = {
     assert!(offset_of!(Entry, name) == 64);
     assert!(offset_of!(Entry, pid) == 80);
     assert!(offset_of!(Entry, parent) == 88);
+    assert!(offset_of!(Entry, handles) == 96);
     assert!(offset_of!(Entry, session) == 100);
     assert!(offset_of!(Entry, commit) == 200);
     assert!(offset_of!(Entry, read) == 232);
@@ -167,6 +168,7 @@ fn parse(
                 parent: entry.parent as u32,
                 session: entry.session,
                 threads: entry.threads,
+                handles: entry.handles,
                 name,
                 cpu_time: (entry.kernel as u64).saturating_add(entry.user as u64),
                 private: entry.private as u64,

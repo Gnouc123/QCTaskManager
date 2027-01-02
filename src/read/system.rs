@@ -82,6 +82,64 @@ pub fn system_drive() -> Result<(u64, u64)> {
     Ok((total, free))
 }
 
+/// Một ổ đĩa, mở với quyền truy cập 0: chỉ hỏi được thông tin, không đọc hay ghi được dữ liệu. Cách này
+/// không cần quyền quản trị.
+pub struct Drive(Handle);
+
+impl Drive {
+    /// `disk` là số N trong `PhysicalDriveN`.
+    pub fn open(disk: u32) -> Result<Self> {
+        let name = HSTRING::from(format!(r"\\.\PhysicalDrive{disk}"));
+        // SAFETY: chuỗi còn sống trong lúc gọi; handle trả về được `Handle` giữ và đóng.
+        let device = unsafe {
+            CreateFileW(
+                &name,
+                0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                None,
+                OPEN_EXISTING,
+                FILE_FLAGS_AND_ATTRIBUTES::default(),
+                None,
+            )
+        }?;
+        Ok(Self(Handle::new(device)))
+    }
+
+    /// Hỏi một thuộc tính. Trả về số byte nhận được.
+    ///
+    /// # Safety
+    /// `question` phải có bố cục của `STORAGE_PROPERTY_QUERY`; `answer` phải chỉ gồm số.
+    pub unsafe fn ask<Q, A>(&self, question: &Q, answer: &mut A) -> Result<u32> {
+        // SAFETY: theo điều kiện của hàm này.
+        unsafe { self.control(IOCTL_STORAGE_QUERY_PROPERTY, Some(question), answer) }
+    }
+
+    /// # Safety
+    /// `code` phải là lệnh chỉ đọc, nhận `question` và trả về cấu trúc chỉ gồm số `answer`.
+    pub unsafe fn control<Q, A>(
+        &self,
+        code: u32,
+        question: Option<&Q>,
+        answer: &mut A,
+    ) -> Result<u32> {
+        let mut size = 0;
+        // SAFETY: hai cấu trúc còn sống và được truyền kèm đúng kích thước.
+        unsafe {
+            DeviceIoControl(
+                self.0.get(),
+                code,
+                question.map(|question| (&raw const *question).cast()),
+                question.map_or(0, |question| size_of_val(question) as u32),
+                Some((&raw mut *answer).cast()),
+                size_of_val(answer) as u32,
+                Some(&mut size),
+                None,
+            )
+        }?;
+        Ok(size)
+    }
+}
+
 /// `true` là HDD, `false` là SSD. Lỗi nghĩa là ổ không trả lời.
 pub fn is_spinning(disk: u32) -> Result<bool> {
     let query = STORAGE_PROPERTY_QUERY {
@@ -90,30 +148,8 @@ pub fn is_spinning(disk: u32) -> Result<bool> {
         ..Default::default()
     };
     let mut answer = DEVICE_SEEK_PENALTY_DESCRIPTOR::default();
-    let name = HSTRING::from(format!(r"\\.\PhysicalDrive{disk}"));
-    // SAFETY: mở với quyền truy cập 0, chỉ để hỏi thông tin; hai cấu trúc còn sống và được truyền
-    // kèm đúng kích thước.
-    unsafe {
-        let device = Handle::new(CreateFileW(
-            &name,
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            None,
-            OPEN_EXISTING,
-            FILE_FLAGS_AND_ATTRIBUTES::default(),
-            None,
-        )?);
-        DeviceIoControl(
-            device.get(),
-            IOCTL_STORAGE_QUERY_PROPERTY,
-            Some((&raw const query).cast()),
-            size_of_val(&query) as u32,
-            Some((&raw mut answer).cast()),
-            size_of_val(&answer) as u32,
-            Some(&mut 0),
-            None,
-        )?;
-    }
+    // SAFETY: đúng kiểu câu hỏi và kết quả của thuộc tính này.
+    unsafe { Drive::open(disk)?.ask(&query, &mut answer) }?;
     Ok(answer.IncursSeekPenalty != 0)
 }
 

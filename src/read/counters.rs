@@ -1,4 +1,4 @@
-//! Bộ đếm hiệu năng PDH: ổ đĩa, đọc trang nhớ từ ổ đĩa, driver.
+//! Bộ đếm hiệu năng PDH.
 //!
 //! Mở lần đầu có thể mất vài trăm mili giây nên phải gọi ở luồng đọc, không gọi ở luồng giao diện.
 
@@ -99,68 +99,27 @@ fn number(value: &PDH_FMT_COUNTERVALUE) -> Option<f64> {
     (is_valid && number.is_finite()).then_some(number)
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Disk {
-    /// Số N trong `PhysicalDriveN`.
-    pub number: Option<u32>,
-    /// Chữ ổ, như `C: D:`. Rỗng khi ổ chưa gắn chữ.
-    pub letters: String,
-    pub busy: f64,
-    /// Thời gian trung bình cho một lần đọc ghi.
-    pub delay_ms: Option<f64>,
-}
-
-/// Số không đọc được là `None`, không bao giờ là 0.
-pub struct Load {
-    pub disks: Option<Vec<Disk>>,
-    /// Số trang nhớ lấy từ ổ đĩa mỗi giây.
-    pub pages_input: Option<f64>,
-    /// % CPU của các driver cộng lại.
-    pub drivers: Option<f64>,
-}
-
-/// Các bộ đếm cần cho tab Tiến trình và Vì sao chậm.
+/// Bộ đếm ổ đĩa cho tab Tiến trình.
 pub struct Counters {
     query: Query,
-    idle: Option<Counter>,
-    delay: Option<Counter>,
-    pages_input: Option<Counter>,
-    deferred: Option<Counter>,
-    interrupt: Option<Counter>,
+    idle: Counter,
 }
 
 impl Counters {
     pub fn new() -> Option<Self> {
         let query = Query::new()?;
-        let counters = Self {
-            idle: query.add(r"\PhysicalDisk(*)\% Idle Time"),
-            delay: query.add(r"\PhysicalDisk(*)\Avg. Disk sec/Transfer"),
-            pages_input: query.add(r"\Memory\Pages Input/sec"),
-            deferred: query.add(r"\Processor Information(_Total)\% DPC Time"),
-            interrupt: query.add(r"\Processor Information(_Total)\% Interrupt Time"),
-            query,
-        };
-        counters.query.collect();
-        Some(counters)
+        let idle = query.add(r"\PhysicalDisk(*)\% Idle Time")?;
+        query.collect();
+        Some(Self { query, idle })
     }
 
-    pub fn read(&self) -> Load {
-        if !self.query.collect() {
-            return Load {
-                disks: None,
-                pages_input: None,
-                drivers: None,
-            };
-        }
-        let value = |counter: Option<Counter>| self.query.value(counter?);
-        let values = |counter: Option<Counter>| self.query.values(counter?);
-        Load {
-            disks: values(self.idle).map(|idle| disks(idle, values(self.delay))),
-            pages_input: value(self.pages_input),
-            drivers: value(self.deferred)
-                .zip(value(self.interrupt))
-                .map(|(deferred, interrupt)| deferred + interrupt),
-        }
+    /// % bận của từng ổ, kèm tên như `0 C: D:`. Số không đọc được là `None`, không bao giờ là 0.
+    pub fn read(&self) -> Option<Vec<(String, f64)>> {
+        let idle = self
+            .query
+            .collect()
+            .then(|| self.query.values(self.idle))??;
+        Some(busy(idle))
     }
 }
 
@@ -170,21 +129,13 @@ pub fn disk_name(name: &str) -> (Option<u32>, String) {
     (number.parse().ok(), letters.to_owned())
 }
 
-/// Ghép hai bộ đếm theo tên ổ, như `0 C: D:`. Bỏ dòng tổng.
-fn disks(idle: Vec<(String, f64)>, delay: Option<Vec<(String, f64)>>) -> Vec<Disk> {
-    idle.into_iter()
-        .filter(|(name, _)| name != "_Total")
-        .map(|(name, idle)| {
-            let delay = delay.iter().flatten().find(|(other, _)| *other == name);
-            let (number, letters) = disk_name(&name);
-            Disk {
-                number,
-                letters,
-                busy: (100.0 - idle).clamp(0.0, 100.0),
-                delay_ms: delay.map(|(_, seconds)| seconds * 1000.0),
-            }
-        })
-        .collect()
+/// Đổi % rảnh thành % bận. Bỏ dòng tổng.
+fn busy(mut disks: Vec<(String, f64)>) -> Vec<(String, f64)> {
+    disks.retain(|(name, _)| name != "_Total");
+    for (_, value) in &mut disks {
+        *value = (100.0 - *value).clamp(0.0, 100.0);
+    }
+    disks
 }
 
 #[cfg(test)]
@@ -192,27 +143,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ghep_ten_o() {
+    fn doi_ro_thanh_ban() {
         let idle = vec![
             ("0 C: D:".to_owned(), 30.0),
             ("1".to_owned(), 104.0),
             ("_Total".to_owned(), 50.0),
         ];
-        let found = disks(idle, Some(vec![("0 C: D:".to_owned(), 0.02)]));
-        assert_eq!(found.len(), 2);
-        assert_eq!((found[0].number, &*found[0].letters), (Some(0), "C: D:"));
-        assert_eq!((found[0].busy, found[0].delay_ms), (70.0, Some(20.0)));
-        assert_eq!((found[1].busy, found[1].delay_ms), (0.0, None));
+        let expected = vec![("0 C: D:".to_owned(), 70.0), ("1".to_owned(), 0.0)];
+        assert_eq!(busy(idle), expected);
+        assert_eq!(disk_name("0 C: D:"), (Some(0), "C: D:".to_owned()));
+        assert_eq!(disk_name("1"), (Some(1), String::new()));
     }
 
     #[test]
     fn doc_duoc_tren_may_nay() {
         let counters = Counters::new().unwrap();
         std::thread::sleep(std::time::Duration::from_secs(1));
-        let load = counters.read();
-        assert!(!load.disks.unwrap().is_empty());
-        assert!(load.pages_input.is_some());
-        assert!(load.drivers.is_some_and(|value| value < 100.0));
+        assert!(!counters.read().unwrap().is_empty());
     }
 
     #[test]

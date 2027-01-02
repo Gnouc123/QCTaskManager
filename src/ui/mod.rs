@@ -1,14 +1,14 @@
 //! Cửa sổ chính: thực đơn, cột trái, ô tìm, khung nội dung và dòng trạng thái.
 
 mod actions;
-mod boost;
+mod connections;
 mod dark;
 mod details;
 mod dialogs;
 mod draw;
+mod files;
 mod list;
 mod nav;
-mod page;
 mod parts;
 mod performance;
 mod process_details;
@@ -17,7 +17,6 @@ mod replace;
 mod search;
 mod services;
 mod settings;
-mod slow;
 mod startup;
 mod style;
 mod table;
@@ -47,6 +46,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_DELETE, VK_F5, VK_F10, VK_SHIFT, VK_TAB,
 };
+use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Error, HSTRING, PCWSTR, Result, w};
 
@@ -103,8 +103,8 @@ const ID_STARTUP: usize = 108;
 const ID_USERS: usize = 109;
 const ID_SERVICES: usize = 110;
 const ID_MODE: usize = 111;
-const ID_SLOW: usize = 112;
-const ID_BOOST: usize = 113;
+const ID_CONNECTIONS: usize = 112;
+const ID_FILES: usize = 113;
 /// Ba nút mở thực đơn, theo thứ tự của `MENUS`.
 const ID_MENU: usize = 120;
 const ID_MENU_END: usize = ID_MENU + MENUS.len();
@@ -117,6 +117,9 @@ const ID_CLOSE: usize = 105;
 const ID_RUN: usize = 206;
 const ID_ELEVATE: usize = 207;
 const ID_EXPLORER: usize = 208;
+/// Xem app nào đang giữ một file, một thư mục.
+const ID_HOLD_FILE: usize = 214;
+const ID_HOLD_FOLDER: usize = 215;
 const RESTART_EXPLORER: PCWSTR = w!("Khởi động lại &Explorer...");
 /// Bốn mục về việc thay Task Manager, theo thứ tự của `replace::ITEMS`.
 const ID_REPLACE: usize = 230;
@@ -178,7 +181,7 @@ struct Controls {
 
 /// Tab là một danh sách, nên có ô tìm và nút ở góc.
 fn has_list(view: View) -> bool {
-    !matches!(view, View::Performance | View::Slow | View::Boost)
+    view != View::Performance
 }
 
 fn tab_name(view: View) -> &'static str {
@@ -189,8 +192,8 @@ fn tab_name(view: View) -> &'static str {
         View::Users => "Người dùng",
         View::Details => "Chi tiết",
         View::Services => "Dịch vụ",
-        View::Slow => "Vì sao chậm",
-        View::Boost => "Tăng tốc",
+        View::Connections => "Kết nối",
+        View::Files => "File bị giữ",
     }
 }
 
@@ -254,12 +257,10 @@ fn selection() -> Option<Selection> {
     match view() {
         View::Processes => processes::selection(),
         View::Details => process_details::selection(),
-        View::Performance
-        | View::Startup
-        | View::Users
-        | View::Services
-        | View::Slow
-        | View::Boost => None,
+        View::Files => files::selection(),
+        View::Performance | View::Startup | View::Users | View::Services | View::Connections => {
+            None
+        }
     }
 }
 
@@ -269,9 +270,9 @@ fn selected_place() -> POINT {
         View::Startup => table::selected_place(&startup::TABLE),
         View::Users => table::selected_place(&users::TABLE),
         View::Services => table::selected_place(&services::TABLE),
-        View::Processes | View::Performance | View::Slow | View::Boost => {
-            processes::selected_place()
-        }
+        View::Connections => table::selected_place(&connections::TABLE),
+        View::Files => table::selected_place(&files::TABLE),
+        View::Processes | View::Performance => processes::selected_place(),
     }
 }
 
@@ -294,8 +295,6 @@ fn create_body(window: HWND, view: View, dpi: i32) -> Result<HWND> {
     match view {
         View::Processes => Err(Error::empty()), // Luôn có sẵn.
         View::Performance => performance::create(window, ID_PERFORMANCE, dpi),
-        View::Slow => slow::create(window, ID_SLOW, dpi),
-        View::Boost => boost::create(window, ID_BOOST, dpi),
         View::Details => {
             let list = list(w!("Chi tiết"), ID_DETAILS)?;
             process_details::start(list, dpi);
@@ -316,6 +315,16 @@ fn create_body(window: HWND, view: View, dpi: i32) -> Result<HWND> {
             table::start(&services::TABLE, list, &services::HEADS, dpi);
             Ok(list)
         }
+        View::Connections => {
+            let list = list(w!("Kết nối mạng"), ID_CONNECTIONS)?;
+            table::start(&connections::TABLE, list, &connections::HEADS, dpi);
+            Ok(list)
+        }
+        View::Files => {
+            let list = list(w!("File bị giữ"), ID_FILES)?;
+            table::start(&files::TABLE, list, &files::HEADS, dpi);
+            Ok(list)
+        }
     }
 }
 
@@ -326,7 +335,9 @@ fn rebuild(view: View) {
         View::Startup => table::arrange(&startup::TABLE),
         View::Users => table::arrange(&users::TABLE),
         View::Services => table::arrange(&services::TABLE),
-        View::Processes | View::Performance | View::Slow | View::Boost => {}
+        View::Connections => table::arrange(&connections::TABLE),
+        View::Files => table::arrange(&files::TABLE),
+        View::Processes | View::Performance => {}
     }
 }
 
@@ -365,11 +376,8 @@ fn show_tab(wanted: View) {
             let _ = SetFocus(Some(body(controls, wanted)));
         }
     }
-    match wanted {
-        View::Performance => performance::focus(),
-        View::Slow => slow::refresh_risk(),
-        View::Boost => boost::refresh(),
-        _ => {}
+    if wanted == View::Performance {
+        performance::focus();
     }
     // Vẽ lại những gì đã đổi trong lúc tab này bị giấu.
     processes::on_activate();
@@ -556,7 +564,8 @@ pub fn run(timing: Option<OsString>, is_reopened: bool, wanted: Option<Key>) -> 
             false => WINDOW_EX_STYLE::default(),
         };
         let window = CreateWindowExW(
-            WS_EX_CONTROLPARENT | topmost,
+            // Nhận file thả vào. Đặt cờ này thì khỏi gọi Shell lúc mở.
+            WS_EX_CONTROLPARENT | WS_EX_ACCEPTFILES | topmost,
             CLASS_NAME,
             TITLE,
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
@@ -741,7 +750,7 @@ fn shortcut(message: u32, key: usize) -> bool {
             step_tab(controls, GetKeyState(VK_SHIFT.0.into()) < 0);
             return true;
         }
-        let is_list = [View::Processes, View::Details]
+        let is_list = [View::Processes, View::Details, View::Files]
             .map(|view| body(controls, view))
             .contains(&GetFocus());
         if key == usize::from(VK_DELETE.0) && is_list {
@@ -759,6 +768,8 @@ fn create_menu() -> Result<HMENU> {
         let file = CreatePopupMenu()?;
         add(file, ID_RUN, w!("&Chạy tác vụ mới..."))?;
         add(file, ID_EXPLORER, RESTART_EXPLORER)?;
+        add(file, ID_HOLD_FILE, w!("Xem app nào giữ &file..."))?;
+        add(file, ID_HOLD_FOLDER, w!("Xem app nào giữ thư &mục..."))?;
         add(file, ID_ELEVATE, w!("Mở lại với quyền &quản trị"))?;
         if elevation::is_elevated().unwrap_or(false) {
             let _ = EnableMenuItem(file, ID_ELEVATE as u32, MF_GRAYED);
@@ -874,7 +885,7 @@ fn create_controls(window: HWND, instance: HINSTANCE) -> Result<Controls> {
         w!("STATIC"),
         w!("Đang đọc danh sách tiến trình..."),
         // Chữ nằm giữa theo chiều dọc, dài quá thì có dấu ba chấm; tên app có thể có dấu &.
-        // Bấm vào kết luận chẩn đoán thì mở tab Vì sao chậm.
+        // Bấm vào câu báo rò rỉ thì tới app đó.
         WINDOW_STYLE(SS_CENTERIMAGE.0 | SS_ENDELLIPSIS.0 | SS_NOTIFY.0 | SS_NOPREFIX.0),
         ID_STATUS,
     )?;
@@ -1004,7 +1015,7 @@ fn layout(controls: Controls) {
     }
 }
 
-/// Câu trạng thái nhường chỗ cho ký hiệu cảnh báo khi đang là một kết luận.
+/// Câu trạng thái nhường chỗ cho ký hiệu cảnh báo khi đang báo rò rỉ.
 fn place_status(controls: Controls) {
     let mut area = RECT::default();
     // SAFETY: các cửa sổ còn sống; `area` là biến cục bộ.
@@ -1012,7 +1023,7 @@ fn place_status(controls: Controls) {
         let _ = GetClientRect(controls.window, &mut area);
         let dpi = GetDpiForWindow(controls.window) as i32;
         let status = status_area(area, dpi);
-        let warn = match processes::has_summary() {
+        let warn = match processes::leaking().is_some() {
             true => scale(WARN_WIDTH, dpi),
             false => 0,
         };
@@ -1068,7 +1079,7 @@ fn draw_window(window: HWND) {
         let frame = frame(area, dpi);
         let radius = size(FRAME_RADIUS);
         let has_search = !settings().extras.is_compact && has_list(view());
-        let has_warn = processes::has_summary();
+        let has_warn = processes::leaking().is_some();
         // Chỉ hai dải có góc bo cần ảnh đệm. Phần giữa toàn đường thẳng, tô thẳng lên màn hình để ảnh
         // đệm không phải lớn bằng cửa sổ.
         let (upper, lower) = (frame.top + radius, frame.bottom - radius);
@@ -1247,7 +1258,8 @@ fn command(window: HWND, id: usize) {
                 CheckMenuItem(MENU.get(), id as u32, check.0);
                 change_settings(|settings| settings.is_topmost = !is_topmost);
             }
-            ID_CLOSE | ID_RUN | ID_ELEVATE | ID_EXPLORER | ID_MODE | ID_NETWORK | ID_GPU => {
+            ID_CLOSE | ID_RUN | ID_ELEVATE | ID_EXPLORER | ID_MODE | ID_NETWORK | ID_GPU
+            | ID_HOLD_FILE | ID_HOLD_FOLDER => {
                 if let Some(controls) = processes::controls() {
                     match id {
                         ID_CLOSE => actions::press_button(controls),
@@ -1255,6 +1267,9 @@ fn command(window: HWND, id: usize) {
                         ID_NETWORK | ID_GPU => toggle_column(controls, id),
                         ID_RUN => actions::run_command(controls),
                         ID_ELEVATE => actions::elevate(controls),
+                        ID_HOLD_FILE | ID_HOLD_FOLDER => {
+                            files::choose(controls, id == ID_HOLD_FOLDER);
+                        }
                         _ => actions::restart_explorer(controls),
                     }
                 }
@@ -1265,8 +1280,8 @@ fn command(window: HWND, id: usize) {
                 }
             }
             ID_STATUS => {
-                if processes::has_summary() {
-                    open_tab(View::Slow);
+                if let Some(key) = processes::leaking() {
+                    processes::reveal_process(key);
                 }
             }
             ID_REPLACE..ID_REPLACE_END => {
@@ -1327,6 +1342,12 @@ extern "system" fn window_proc(
                 let pid = u32::try_from(wparam.0).unwrap_or(0);
                 if let Some(key) = Key::received(pid, lparam.0 as u64) {
                     processes::reveal_process(key);
+                }
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                if let Some(controls) = processes::controls() {
+                    files::on_drop(controls, HDROP(wparam.0 as *mut _));
                 }
                 LRESULT(0)
             }
@@ -1398,6 +1419,12 @@ extern "system" fn window_proc(
             WM_NOTIFY if (*(lparam.0 as *const NMHDR)).idFrom == ID_SERVICES => {
                 table::on_own_notify(&services::TABLE, lparam)
             }
+            WM_NOTIFY if (*(lparam.0 as *const NMHDR)).idFrom == ID_CONNECTIONS => {
+                table::on_own_notify(&connections::TABLE, lparam)
+            }
+            WM_NOTIFY if (*(lparam.0 as *const NMHDR)).idFrom == ID_FILES => {
+                files::on_notify(lparam)
+            }
             WM_NOTIFY if (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW => {
                 let info = &*(lparam.0 as *const NMCUSTOMDRAW);
                 let kind = match info.hdr.idFrom {
@@ -1430,7 +1457,9 @@ extern "system" fn window_proc(
                 let colors = &theme.colors;
                 let (ink, back) = match message {
                     WM_CTLCOLOREDIT => (colors.text, colors.card),
-                    WM_CTLCOLORSTATIC if processes::has_summary() => (colors.warn, colors.back),
+                    WM_CTLCOLORSTATIC if processes::leaking().is_some() => {
+                        (colors.warn, colors.back)
+                    }
                     _ => (colors.dim, colors.back),
                 };
                 style::answer(HDC(wparam.0 as *mut _), ink, back)
@@ -1478,8 +1507,8 @@ extern "system" fn window_proc(
                 table::apply_dpi(&users::TABLE, dpi);
                 table::apply_dpi(&services::TABLE, dpi);
                 performance::apply_dpi(dpi);
-                slow::apply_dpi(dpi);
-                boost::apply_dpi(dpi);
+                table::apply_dpi(&connections::TABLE, dpi);
+                table::apply_dpi(&files::TABLE, dpi);
                 let _ = SetWindowPos(
                     window,
                     None,

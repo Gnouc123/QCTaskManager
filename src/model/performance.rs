@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::health::Health;
 use super::text::{self, UNKNOWN, WAITING};
 
 /// Biểu đồ hiện từng này giây gần nhất.
@@ -39,6 +40,8 @@ pub struct Sample {
     pub has_memory_details: bool,
     /// `None` khi mục này không mở.
     pub gpu: Option<Gpu>,
+    /// Số ổ và sức khỏe của ổ đang mở. `None` khi không mở mục ổ đĩa nào.
+    pub health: Option<(u32, Health)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -322,11 +325,26 @@ pub fn items(sample: &Sample, engines: &Engines) -> Vec<Item> {
             (None, _) => format!("Ổ đĩa {}", disk.letters),
         };
         let delay = |ms: f64| format!("{} ms", text::decimal(ms));
+        let mut figures = vec![
+            ("Thời gian bận", percent(disk.busy)),
+            ("Phản hồi trung bình", show(disk.delay_ms, delay)),
+            ("Tốc độ đọc", show(disk.read, text::speed)),
+            ("Tốc độ ghi", show(disk.written, text::speed)),
+        ];
+        let health = sample.health.as_ref();
+        let health = health.filter(|(number, _)| Some(*number) == disk.number);
+        let advice = health.and_then(|(_, health)| health.advice());
+        figures.extend(
+            health
+                .map(|(_, health)| health.figures())
+                .into_iter()
+                .flatten(),
+        );
         items.push(Item {
             id: Id::Disk(disk.number.unwrap_or(1000 + index as u32)),
             title: name,
             brief: format!("{kind}  {}", percent(disk.busy)),
-            device: kind.to_owned(),
+            device: advice.unwrap_or(kind).to_owned(),
             charts: vec![
                 Chart {
                     title: "Thời gian bận".to_owned(),
@@ -339,13 +357,7 @@ pub fn items(sample: &Sample, engines: &Engines) -> Vec<Item> {
                     lines: vec![("Đọc", disk.read), ("Ghi", disk.written)],
                 },
             ],
-            figures: vec![
-                ("Thời gian bận", percent(disk.busy)),
-                ("Phản hồi trung bình", show(disk.delay_ms, delay)),
-                ("Tốc độ đọc", show(disk.read, text::speed)),
-                ("Tốc độ ghi", show(disk.written, text::speed)),
-                ("Loại ổ", kind.to_owned()),
-            ],
+            figures,
         });
     }
     if sample.disks.is_none() && !sample.is_first {

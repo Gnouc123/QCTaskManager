@@ -17,10 +17,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::IsUserAnAdmin;
 
 use crate::model::{self, Process, group};
-use crate::read::counters::{Counters, Query};
+use crate::read::counters::{Counters, Query, disk_name};
 use crate::read::path::{self, Finder, Source};
 use crate::read::process::Reader;
-use crate::read::{service, system, window};
+use crate::read::{connection, health, service, system, window};
 
 const INTERVAL: Duration = Duration::from_secs(2);
 const SPEED_RUNS: u32 = 200;
@@ -45,7 +45,7 @@ fn report() -> Result<String, String> {
     sleep(INTERVAL);
     let after = reader.read()?;
     let cpu_after = system::cpu_times();
-    let load = counters.as_ref().map(Counters::read);
+    let load = counters.as_ref().and_then(Counters::read);
 
     let services = service::running();
     let mut by_pid: HashMap<u32, Vec<&service::Service>> = HashMap::new();
@@ -115,29 +115,36 @@ fn report() -> Result<String, String> {
         )),
         Err(error) => line(format!("Ổ C: {UNKNOWN} ({error})")),
     }
-    match load.as_ref().and_then(|load| load.disks.as_ref()) {
+    match &load {
         Some(disks) => {
-            for disk in disks {
-                let kind = match disk.number.map(system::is_spinning) {
+            for (name, busy) in disks {
+                let (number, letters) = disk_name(name);
+                let kind = match number.map(system::is_spinning) {
                     Some(Ok(true)) => "HDD",
                     Some(Ok(false)) => "SSD",
                     _ => "Không rõ loại ổ",
                 };
-                line(format!(
-                    "Ổ đĩa {} ({kind}): bận {:.1}%, phản hồi {}",
-                    disk.letters,
-                    disk.busy,
-                    show(disk.delay_ms, " ms")
-                ));
+                line(format!("Ổ đĩa {letters} ({kind}): bận {busy:.1}%"));
+                let health = number.map(health::read).unwrap_or_default();
+                let figures = health.figures().into_iter();
+                let figures: Vec<String> = figures.map(|(a, b)| format!("{a}: {b}")).collect();
+                line(format!("  {}", figures.join("; ")));
             }
         }
         None => line("Không đọc được số ổ đĩa".to_owned()),
     }
-    let load = load.as_ref();
-    let pages = load.and_then(|load| load.pages_input);
-    line(format!("Đọc trang nhớ từ ổ đĩa: {}", show(pages, "/giây")));
-    let drivers = load.and_then(|load| load.drivers);
-    line(format!("Driver dùng CPU: {}", show(drivers, "%")));
+    line(match connection::all(&after.processes) {
+        Ok((list, unread)) => format!(
+            "Kết nối mạng: {}, không đọc được: {}",
+            list.len(),
+            if unread.is_empty() {
+                "không có".to_owned()
+            } else {
+                unread.join(", ")
+            }
+        ),
+        Err(error) => format!("Kết nối mạng: {UNKNOWN} ({error})"),
+    });
 
     line("\n== Đối chiếu trên chính app này ==".to_owned());
     for check in checks(&mut reader)? {
@@ -159,9 +166,12 @@ fn report() -> Result<String, String> {
     let list = cost(|| reader.read().is_ok());
     line(format!("Một lần đọc danh sách: {list}"));
     if let Some(counters) = &counters {
-        let load = cost(|| counters.read().disks.is_some());
+        let load = cost(|| counters.read().is_some());
         line(format!("Một lần đọc bộ đếm hiệu năng: {load}"));
     }
+    let processes = &after.processes;
+    let connections = cost(|| connection::all(processes).is_ok());
+    line(format!("Một lần đọc kết nối mạng: {connections}"));
     let windows = cost(|| window::open().is_ok());
     line(format!("Một lần tìm cửa sổ: {windows}"));
 

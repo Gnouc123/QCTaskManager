@@ -67,8 +67,6 @@ jobs:
         run: ./scripts/thu-giao-dien.ps1
       - name: Thử các tab Khởi động, Người dùng, Dịch vụ và phần app nhớ
         run: ./scripts/thu-tab-khac.ps1
-      - name: Thử tab Vì sao chậm
-        run: ./scripts/thu-vi-sao-cham.ps1
       - name: Thử đóng app và chạy lệnh
         run: ./scripts/thu-dong-app.ps1
       - name: Xuất số liệu
@@ -135,10 +133,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo build --locked --release --target $env:TARGET
-      - name: Thử tab Tăng tốc
+      # Bản gỡ lỗi cho rút ngắn một giờ theo dõi rò rỉ.
+      - run: cargo build --locked --target $env:TARGET
+      - name: Thử Kết nối mạng, File bị giữ, sức khỏe ổ đĩa và báo rò rỉ
         timeout-minutes: 5
         shell: powershell
-        run: ./scripts/thu-tang-toc.ps1
+        run: ./scripts/thu-tinh-nang-moi.ps1
       - name: Thử thay Task Manager
         if: always()
         timeout-minutes: 10

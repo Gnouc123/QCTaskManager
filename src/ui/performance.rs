@@ -211,6 +211,8 @@ pub fn focus() {
     let focus = match with(|pane| pane.selected) {
         Some(Id::Memory) => Focus::Memory,
         Some(Id::Gpu) => Focus::Gpu,
+        // Số lớn là ổ mà Windows không cho biết số.
+        Some(Id::Disk(number)) if number < 1000 => Focus::Disk(number),
         _ => Focus::Other,
     };
     processes::focus(focus);
