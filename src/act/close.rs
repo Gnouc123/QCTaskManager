@@ -449,10 +449,10 @@ mod tests {
     /// Chép xong, QCfile đã hủy cửa sổ nhưng chưa thoát: không được mời buộc đóng.
     #[test]
     fn qcfile_het_cua_so_ma_chua_thoat() {
-        let folder = std::env::temp_dir().join(format!("qctm-thoat-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("qcfile.exe");
-        std::fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
+        // Bản sao nằm cạnh bài thử trong `target`, lần chạy sau ghi đè.
+        let own = std::env::current_exe().unwrap();
+        let file = own.with_file_name("qcfile.exe");
+        std::fs::copy(&own, &file).unwrap();
         let child = Command::new(&file)
             .args(["act::close::tests::vai_app_mau", "--exact", "--nocapture"])
             .env(ROLE, "thoat")
@@ -462,8 +462,6 @@ mod tests {
         let outcome = ask(&[sample.target()]);
         let was_running = sample.is_running();
         let forced = force(&[sample.target()]);
-        drop(sample);
-        let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(outcome, Ok(Outcome::Finishing));
         assert!(was_running);
         // Người dùng vẫn tắt ngang được.
