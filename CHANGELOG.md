@@ -1,5 +1,9 @@
 # Thay đổi
 
+## 1.5.1
+- Đóng QCfile lúc nó đã hết cửa sổ nhưng chưa thoát hẳn, thường là ngay sau khi chép file lớn: app báo QCfile sẽ tự thoát, không còn mời buộc đóng.
+- Bản này gồm mọi thay đổi của 1.5.0. Bản 1.5.0 chưa từng có file để tải.
+
 ## 1.5.0
 - Bỏ hẳn tab Vì sao chậm và tab Tăng tốc. **Đang bật mục nào ở tab Tăng tốc thì bấm Hoàn tác tất cả trong bản 1.4.0 trước khi nâng cấp.** Lỡ nâng cấp rồi thì mở file của bản 1.4.0 và bấm nút đó, vì app vẫn giữ cài đặt cũ của bạn.
 - Tab Kết nối: app nào đang nối tới địa chỉ nào, app nào đang mở cổng. Ngắt được từng kết nối, có hỏi trước. Windows chỉ cho ngắt kết nối TCP loại IPv4 và cần quyền quản trị.

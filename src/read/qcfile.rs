@@ -48,6 +48,20 @@ pub fn is_working(pid: u32) -> bool {
     })
 }
 
+/// QCfile đang làm dở, hoặc đã hết cửa sổ mà chưa thoát. Trên máy ảo, QCfile 1.7.0 và 1.12.0 còn ở lại
+/// như vậy hàng chục giây sau khi chép xong.
+pub fn is_finishing(pid: u32) -> bool {
+    is_working(pid) || is_leaving(pid)
+}
+
+/// `qcfile.exe` không phải phần chạy nền và không còn cửa sổ chính.
+fn is_leaving(pid: u32) -> bool {
+    path::from_process(pid)
+        .is_some_and(|path| rules::file_name(&path).eq_ignore_ascii_case("qcfile.exe"))
+        && !watchers().contains(&pid)
+        && !find(None, MAIN).any(|window| pid_of(window) == pid)
+}
+
 /// Đây là hộp tiến độ chép file của QCfile. Nó không hỏi gì, và bấm X ở nó là dừng việc chép.
 pub fn is_progress(window: isize, pid: u32) -> bool {
     find(None, PROGRESS).any(|progress| progress.0 as isize == window)
