@@ -41,6 +41,13 @@ public static class Qc {
         }
         return all.ToString();
     }
+    public static bool Exists(uint owner, string name) {
+        for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, name, null)) != IntPtr.Zero;) {
+            uint pid; GetWindowThreadProcessId(w, out pid);
+            if (pid == owner) return true;
+        }
+        return false;
+    }
     // Cửa sổ đang hiện của một tiến trình, theo tên lớp.
     public static IntPtr Shown(uint owner, string name) {
         for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, name, null)) != IntPtr.Zero;) {
@@ -140,6 +147,7 @@ function Get-Qcfile($Tag) {
     if (-not (Select-String -Path (Join-Path $folder "SHA256SUMS.txt") -Pattern "^$hash\s+qcfile\.exe" -Quiet)) { throw "qcfile.exe tải về không khớp SHA256SUMS.txt" }
     [pscustomobject]@{ File = $file; Hash = $hash; Version = (Get-Item $file).VersionInfo.FileVersion }
 }
+$hasMain = { [Qc]::Exists($script:qcfile.Id, "QCfileWindow") }
 function Open-Qcfile($File, $Folder) {
     # Dữ liệu mới cho mỗi lần mở: lần trước thoát với mã lỗi thì QCfile mở lên sẽ hỏi về việc dở dang.
     $env:QCFILE_DU_LIEU = Join-Path $root "du-lieu-$([guid]::NewGuid())"
@@ -221,9 +229,17 @@ function Test-Qcfile($Build) {
     Assert "$name`: đóng lúc đang chép" ((Status) -like "QCfile đang làm nốt*" -and $isBusy -and (Dialog) -eq $none) "'$(Status)' sau $($watch.ElapsedMilliseconds) ms, QCfile còn chạy: $isBusy, $(Read-Dialog (Dialog)), cửa sổ: $([Qc]::Describe($qcfile.Id))"
     Click-Close
     Start-Sleep -Milliseconds 700
-    Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)'"
+    Assert "$name`: bấm lần nữa vẫn không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)', $(Read-Dialog (Dialog)), cửa sổ chính còn: $(& $hasMain)"
     $null = Wait-For 10 { $qcfile.HasExited -or [Qc]::Describe($qcfile.Id) }
     Write-Host "Cửa sổ QCfile lúc chép: $([Qc]::Describe($qcfile.Id))"
+    # Chép xong thì QCfile hủy cửa sổ trước, có khi hàng chục giây sau mới thoát.
+    $null = Wait-For 90 { $qcfile.HasExited -or (-not (& $hasMain) -and -not [Qc]::Describe($qcfile.Id)) }
+    if ($qcfile.HasExited) { Write-Host "QCfile thoát ngay khi hết cửa sổ, chưa thử được lúc chờ thoát" }
+    else {
+        Click-Close
+        $null = Wait-For 3 { (Dialog) -ne $none -or $qcfile.HasExited }
+        Assert "$name`: hết cửa sổ mà chưa thoát thì không mời buộc đóng" ((Dialog) -eq $none) "'$(Status)', $(Read-Dialog (Dialog)), QCfile còn chạy: $(-not $qcfile.HasExited)"
+    }
     $hasExited = $qcfile.WaitForExit(120000)
     Assert "$name`: chép xong thì tự thoát" ($hasExited -and $qcfile.ExitCode -eq $expected) "mã thoát $($qcfile.ExitCode), sau $([math]::Round($watch.Elapsed.TotalSeconds, 1)) giây"
     $copied = @(Get-ChildItem $target -Force)

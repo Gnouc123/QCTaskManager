@@ -72,7 +72,7 @@ pub fn ask(targets: &[Target]) -> Result<Outcome, Refusal> {
     let processes = open_wanted(targets, PROCESS_ACCESS_RIGHTS::default())?;
     let windows = windows_of(&processes);
     if windows.is_empty() {
-        return Ok(match is_working(&processes) {
+        return Ok(match is_any(&processes, qcfile::is_finishing) {
             true => Outcome::Finishing,
             false => Outcome::NoWindow,
         });
@@ -103,7 +103,7 @@ pub fn ask(targets: &[Target]) -> Result<Outcome, Refusal> {
         if is_hung {
             return Ok(Outcome::Hung);
         }
-        if left.is_empty() && is_working(&processes) {
+        if left.is_empty() && is_any(&processes, qcfile::is_working) {
             if hidden_since.get_or_insert_with(Instant::now).elapsed() >= HIDDEN {
                 return Ok(Outcome::Finishing);
             }
@@ -114,7 +114,10 @@ pub fn ask(targets: &[Target]) -> Result<Outcome, Refusal> {
             // Windows cần vài giây mới coi một cửa sổ là treo, nên hỏi thẳng từng cửa sổ.
             return Ok(match left.iter().find(|window| responds(window)) {
                 Some(window) => Outcome::Waiting(window.handle),
-                None if left.is_empty() => Outcome::InBackground,
+                None if left.is_empty() => match is_any(&processes, qcfile::is_finishing) {
+                    true => Outcome::Finishing,
+                    false => Outcome::InBackground,
+                },
                 None => Outcome::Hung,
             });
         }
@@ -143,10 +146,10 @@ pub fn force(targets: &[Target]) -> Result<Outcome, Refusal> {
     })
 }
 
-fn is_working(processes: &[Checked]) -> bool {
+fn is_any(processes: &[Checked], test: fn(u32) -> bool) -> bool {
     processes
         .iter()
-        .any(|process| !process.has_ended(0) && qcfile::is_working(process.pid))
+        .any(|process| !process.has_ended(0) && test(process.pid))
 }
 
 fn responds(window: &Window) -> bool {
@@ -296,6 +299,9 @@ mod tests {
         let Ok(role) = std::env::var(ROLE) else {
             return;
         };
+        if role == "thoat" {
+            return std::thread::sleep(Duration::from_secs(60));
+        }
         let (class, style, parent) = match role.as_str() {
             "ban" | "ban-cu" => (qcfile::MAIN, WS_OVERLAPPEDWINDOW | WS_VISIBLE, None),
             "canh" => (qcfile::WATCHER, WINDOW_STYLE(0), Some(HWND_MESSAGE)),
@@ -438,6 +444,28 @@ mod tests {
             assert!(!app.is_running());
             assert!(watcher.is_running());
         }
+    }
+
+    /// Chép xong, QCfile đã hủy cửa sổ nhưng chưa thoát: không được mời buộc đóng.
+    #[test]
+    fn qcfile_het_cua_so_ma_chua_thoat() {
+        // Bản sao nằm cạnh bài thử trong `target`, lần chạy sau ghi đè.
+        let own = std::env::current_exe().unwrap();
+        let file = own.with_file_name("qcfile.exe");
+        std::fs::copy(&own, &file).unwrap();
+        let child = Command::new(&file)
+            .args(["act::close::tests::vai_app_mau", "--exact", "--nocapture"])
+            .env(ROLE, "thoat")
+            .spawn()
+            .unwrap();
+        let mut sample = Sample(child);
+        let outcome = ask(&[sample.target()]);
+        let was_running = sample.is_running();
+        let forced = force(&[sample.target()]);
+        assert_eq!(outcome, Ok(Outcome::Finishing));
+        assert!(was_running);
+        // Người dùng vẫn tắt ngang được.
+        assert_eq!(forced, Ok(Outcome::Closed));
     }
 
     #[test]

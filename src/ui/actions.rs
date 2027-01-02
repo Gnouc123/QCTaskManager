@@ -386,7 +386,7 @@ fn force(controls: Controls, selection: Selection, why: Why) {
         let found = Found {
             is_shell_kept: lost_shell(&targets).is_none()
                 && lost_shell(&selection.targets).is_some(),
-            is_working: pids().any(qcfile::is_working),
+            is_working: pids().any(qcfile::is_finishing),
             is_watcher: pids().all(|pid| watchers.contains(&pid)),
         };
         Done::Confirm(
